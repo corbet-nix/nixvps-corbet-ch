@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <title>nixvps &mdash; NixOS profiles for tiny cloud VMs</title>
+  <meta name="description" content="NixOS profiles for the 1 GB-RAM class of cloud VMs: a conservative baseline, a reboot-less pull-update mechanism, and a signed deploy-target module. Pre-alpha - being extracted from a private fleet configuration.">
+
+  <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+
+  <meta property="og:title" content="nixvps">
+  <meta property="og:description" content="NixOS profiles for the 1 GB-RAM class of cloud VMs: a conservative baseline, a reboot-less pull-update mechanism, and a signed deploy-target module. Pre-alpha scaffold.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://nixvps.corbet.ch">
+  <meta name="twitter:card" content="summary">
+
+  <link rel="stylesheet" href="https://v1.foss.design.corbet.ch/assets/base.css">
+  <link rel="stylesheet" href="./theme.css">
+</head>
+<body>
+
+<header class="hero">
+  <nav>
+    <a href="/" class="nav-brand">nixvps</a>
+    <div class="nav-links">
+      <a href="https://github.com/julian-corbet/nixvps-corbet-ch">GitHub</a>
+      <a href="#modules">Modules</a>
+      <a href="#status">Status</a>
+      <a href="#roadmap">Roadmap</a>
+    </div>
+  </nav>
+
+  <div class="hero-content">
+    <h1>nixvps</h1>
+    <p class="tagline">NixOS profiles for tiny cloud VMs</p>
+    <p class="subtitle">Reusable NixOS modules for the 1 GB-RAM class of
+    cloud instances &mdash; the walls almost everyone running NixOS on a
+    free-tier VPS hits eventually: a Nix daemon that can OOM the box, and
+    an update path that can't afford to risk an unreachable box.</p>
+    <div class="cta">
+      <a href="#status" class="btn btn-primary">Read the honest status</a>
+      <a href="https://github.com/julian-corbet/nixvps-corbet-ch" class="btn btn-secondary">View on GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+<section id="status" class="how-it-works">
+  <div class="container">
+    <h2>Status: pre-alpha</h2>
+    <div class="steps">
+      <div class="step">
+        <div class="step-num">!</div>
+        <h3>Three real modules, nothing else</h3>
+        <p>Below is exactly what exists today: <code>tiny-vm</code>,
+        <code>pull-update</code>, and <code>deploy-target</code>. There is
+        no example configuration yet, and nothing here has been used
+        outside its original context.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">!</div>
+        <h3>Being extracted</h3>
+        <p>These modules were developed and used for real inside a
+        private fleet configuration. Pulling them out into a
+        general-purpose, documented project is in progress.</p>
+      </div>
+      <div class="step">
+        <div class="step-num">!</div>
+        <h3>No fake claims</h3>
+        <p>Nothing on this page describes a feature that doesn't exist
+        today. Everything under Roadmap is the plan, clearly marked as
+        such.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="modules" class="features">
+  <div class="container">
+    <h2>The three real modules</h2>
+    <div class="feature-grid">
+      <div class="feature">
+        <h3>tiny-vm.nix</h3>
+        <p>A conservative baseline profile for small, RAM-constrained
+        cloud VMs &mdash; the ~1 vCPU / ~1 GB RAM / small-disk class:
+        btrfs mount tuning, a bounded journald, a clamped
+        <code>nix-daemon</code> (max-jobs, cores), automatic GC, and a
+        capped boot-loader generation count. Every setting is a
+        <code>lib.mkDefault</code>, so a consuming configuration can
+        override any single value without a fight.</p>
+      </div>
+      <div class="feature">
+        <h3>pull-update.nix</h3>
+        <p>Autonomous, reboot-less, pull-based self-update for a node a
+        central deploy pipeline can't always reach. On a timer, the node
+        reads a signed pointer to the next
+        <code>system.build.toplevel</code>, substitutes it
+        (signature-verified, never built on-box), switches to it live,
+        runs a local health check, and rolls back to the last-known-good
+        generation on failure &mdash; no reboot anywhere in the cycle.</p>
+      </div>
+      <div class="feature">
+        <h3>deploy-target.nix</h3>
+        <p><em>Just added.</em> The passive-receiver counterpart to
+        <code>pull-update</code>: configures a node to trust a signed
+        binary cache (<code>substituters</code> +
+        <code>trusted-public-keys</code>, with <code>require-sigs</code>
+        enforced) and to accept an inbound deploy via trusted keys in
+        root's <code>authorized_keys</code>. No timers, no polling, no
+        health checks of its own &mdash; it only establishes trust. Use it
+        standalone for a push-deployed node, or alongside
+        <code>pull-update</code> on a node that does both.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="features">
+  <div class="container">
+    <h2>Explicitly out of scope</h2>
+    <div class="feature-grid">
+      <div class="feature">
+        <h3>Deep zram / zswap / OOM tuning</h3>
+        <p>Memory-pressure engineering below the system-shape layer
+        belongs to the sibling <a href="https://github.com/julian-corbet/nixram-corbet-ch">nixram</a>
+        project. nixvps assumes something like it already handles that
+        layer.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="roadmap" class="commands">
+  <div class="container">
+    <h2>Roadmap</h2>
+    <div class="table-scroll">
+      <table>
+        <tbody>
+          <tr><td>RAM-class base profile</td><td>Conservative daemon defaults, clamped <code>nix.settings</code> for <code>nix-daemon</code>. <strong>Done</strong> &mdash; <code>modules/tiny-vm.nix</code>.</td></tr>
+          <tr><td>Pull-based self-update module</td><td>Signed closure pointer, fetch, switch, local health-check rollback. <strong>Done</strong> &mdash; <code>modules/pull-update.nix</code>.</td></tr>
+          <tr><td>Deploy-target module</td><td>Trust a signed binary cache, accept a signed deploy. <strong>Done</strong> &mdash; <code>modules/deploy-target.nix</code>.</td></tr>
+          <tr><td>Disk-image baking module</td><td><code>systemd-repart</code> / <code>disko</code> patterns, boot-from-image instead of install-on-first-boot. Not started.</td></tr>
+          <tr><td>Example configuration</td><td>A minimal config wiring all three modules together end to end. Not started.</td></tr>
+          <tr><td>Documentation site content</td><td>A real quickstart, once there is something to start with. Not started.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="container">
+    <div class="footer-links">
+      <a href="https://github.com/julian-corbet/nixvps-corbet-ch">Source</a>
+      <a href="https://github.com/julian-corbet/nixvps-corbet-ch/issues">Issues</a>
+    </div>
+    <p>
+      <a href="https://github.com/julian-corbet/nixvps-corbet-ch/blob/main/LICENSE">MIT</a> &middot;
+      <a href="https://github.com/julian-corbet">Julian Corbet</a>
+    </p>
+  </div>
+</footer>
+
+</body>
+</html>
