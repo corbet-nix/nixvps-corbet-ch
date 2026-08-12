@@ -184,6 +184,14 @@ check fails, the node rolls back automatically — a stand-in for a push
 controller's remote rollback, which only works when the controller can still
 reach the node.
 
+A pointer naming a store path already known as an older system-profile
+generation is rejected before activation. This prevents an old but correctly
+signed DNS value from downgrading a healthy node and restarting its workload.
+An intentional rollback must temporarily set
+`allowKnownGenerationRollback = true`; previously unseen targets still use the
+normal cache-signature and health gates because a store path has no inherent
+sequence number.
+
 The receiver activates as root, but it keeps its own state in
 `/var/lib/pull-update` and Nix's binary-cache metadata in
 `/var/cache/pull-update`; timer runs do not write Nix state into `/root`.
@@ -219,6 +227,10 @@ pushes from a controller when it is reachable.
             # Replace with the units your workload depends on.
             # (default: ["sshd"] — only ensures the VM is reachable)
             healthUnits = [ "sshd" "my-app" ];
+
+            # Deliberate rollback escape hatch. Leave false for normal pulls.
+            # (default: false)
+            allowKnownGenerationRollback = false;
 
             # Delay before the first pull after boot.
             # (default: "10min")
@@ -392,6 +404,16 @@ any subset — none of them depend on each other.
             # to tell real isolation from nothing configured to check.
             probeTargets = [ "100.64.0.1" ];
             # managementCheck = "curl -fsS http://127.0.0.1:8080/status | grep -q connected";
+
+            # Optional circuit breaker for broad recovery actions. After two
+            # tier-1 agent restarts, a successful NON-overlay workload check
+            # suppresses networkd restarts and reboot while the overlay's own
+            # control plane is unavailable. Leave null for the original ladder.
+            # hostHealthCheck = "curl -fsS --max-time 10 https://my-public-service.example/health";
+
+            # Both custom checks are also bounded by the module itself.
+            # (default: 10 seconds per check)
+            checkTimeoutSeconds = 10;
 
             # REQUIRED: the overlay/mesh agent's systemd unit, restarted at
             # tier 1 (e.g. netbird.service, tailscaled.service, wg-quick@wt0.service).
