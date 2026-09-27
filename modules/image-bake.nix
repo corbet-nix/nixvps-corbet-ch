@@ -363,6 +363,7 @@ in
   config = lib.mkIf cfg.enable {
     image.repart = lib.mkMerge [
       {
+        enable = true;
         name = cfg.imageName;
         sectorSize = cfg.sectorSize;
 

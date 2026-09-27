@@ -35,6 +35,10 @@
 
       checks = forAllSystems (system:
         {
+          image-bake-module-eval = import ./checks/image-bake-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
           pull-update-generation-guard = import ./checks/pull-update-generation-guard.nix {
             pkgs = nixpkgs.legacyPackages.${system};
           };
