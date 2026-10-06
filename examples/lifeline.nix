@@ -11,7 +11,7 @@
 
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
-    nixvps.url = "github:corbet-nix/nixvps-corbet-ch";
+    nixvps.url = "git+https://git.corbet.ch/corbet-nix/nixvps-corbet-ch.git?allRefs=1";
   };
 
   outputs = { self, nixpkgs, nixvps }: {
