@@ -6,9 +6,13 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   };
 
-  outputs = { self, nixpkgs }:
+  outputs =
+    { self, nixpkgs }:
     let
-      systems = [ "x86_64-linux" "aarch64-linux" ];
+      systems = [
+        "x86_64-linux"
+        "aarch64-linux"
+      ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems f;
     in
     {
@@ -33,7 +37,8 @@
 
       lib = { };
 
-      checks = forAllSystems (system:
+      checks = forAllSystems (
+        system:
         {
           image-bake-module-eval = import ./checks/image-bake-module-eval.nix {
             pkgs = nixpkgs.legacyPackages.${system};
@@ -55,8 +60,9 @@
           lifeline-host-health-vm = import ./checks/lifeline-host-health-vm.nix {
             pkgs = nixpkgs.legacyPackages.${system};
           };
-        });
+        }
+      );
 
-      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixpkgs-fmt);
+      formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
     };
 }

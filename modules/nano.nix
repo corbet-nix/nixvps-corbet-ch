@@ -33,7 +33,12 @@
 #
 # Enable via `nixvps.nano.enable = true;`.
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.nixvps.nano;

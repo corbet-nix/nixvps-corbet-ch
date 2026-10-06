@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-{ pkgs, nixpkgs, system }:
+{
+  pkgs,
+  nixpkgs,
+  system,
+}:
 let
   healthCommand = "test -e /run/workload-healthy";
   evaluated = nixpkgs.lib.nixosSystem {
@@ -25,9 +29,9 @@ let
 in
 assert evaluated.config.nixvps.lifeline.watchdog.hostHealthCheck == healthCommand;
 pkgs.runCommand "nixvps-lifeline-host-health-check"
-{
-  nativeBuildInputs = [ pkgs.gnugrep ];
-}
+  {
+    nativeBuildInputs = [ pkgs.gnugrep ];
+  }
   ''
     grep -F 'HOST_HEALTH_CHECK=' ${watchdog}
     grep -F ${pkgs.lib.escapeShellArg healthCommand} ${watchdog}

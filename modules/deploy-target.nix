@@ -174,8 +174,12 @@ in
     # assignment wins cleanly. Both are `mkIf`-gated so leaving the option at
     # its `null` default emits nothing at all (parity with never having set
     # it), never a competing default of nix's own.
-    nix.settings.http-connections = lib.mkIf (cfg.httpConnections != null) (lib.mkForce cfg.httpConnections);
-    nix.settings.download-buffer-size = lib.mkIf (cfg.downloadBufferSize != null) cfg.downloadBufferSize;
+    nix.settings.http-connections = lib.mkIf (cfg.httpConnections != null) (
+      lib.mkForce cfg.httpConnections
+    );
+    nix.settings.download-buffer-size = lib.mkIf (
+      cfg.downloadBufferSize != null
+    ) cfg.downloadBufferSize;
 
     users.users.root.openssh.authorizedKeys.keys = lib.mkAfter cfg.deployAuthorizedKeys;
 

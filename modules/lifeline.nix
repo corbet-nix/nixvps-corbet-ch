@@ -33,7 +33,12 @@
 # `systemMaxUse`/`systemMaxFileSize`/`runtimeMaxUse`/`maxRetentionSec` caps
 # are set (see `maxRetentionSec`'s description for why).
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   wd = config.nixvps.lifeline.watchdog;
@@ -65,7 +70,9 @@ let
     IFACE=${lib.escapeShellArg wd.iface}
     TARGETS=${lib.escapeShellArg (lib.concatStringsSep " " wd.probeTargets)}
     MGMT_CHECK=${lib.escapeShellArg (if wd.managementCheck == null then "" else wd.managementCheck)}
-    HOST_HEALTH_CHECK=${lib.escapeShellArg (if wd.hostHealthCheck == null then "" else wd.hostHealthCheck)}
+    HOST_HEALTH_CHECK=${
+      lib.escapeShellArg (if wd.hostHealthCheck == null then "" else wd.hostHealthCheck)
+    }
     AGENT_UNIT=${lib.escapeShellArg wd.agentUnit}
     GRACE_SEC=$(( ${toString wd.graceMinutes} * 60 ))
     CHECK_TIMEOUT_SEC=${toString wd.checkTimeoutSeconds}
@@ -207,8 +214,15 @@ let
   '';
 
   lifelineHeartbeatCurlArgs = lib.escapeShellArgs (
-    [ "-fsS" "--max-time" (toString hb.timeoutSeconds) ]
-    ++ lib.optionals (hb.bindInterface != null) [ "--interface" hb.bindInterface ]
+    [
+      "-fsS"
+      "--max-time"
+      (toString hb.timeoutSeconds)
+    ]
+    ++ lib.optionals (hb.bindInterface != null) [
+      "--interface"
+      hb.bindInterface
+    ]
     ++ [ hb.url ]
   );
 
@@ -227,25 +241,24 @@ let
     || console.runtimeMaxUse != null
     || console.maxRetentionSec != null;
 
-  consoleJournalSettings =
-    {
-      ForwardToConsole = "yes";
-      MaxLevelConsole = console.maxLevelConsole;
-      RateLimitIntervalSec = console.rateLimitIntervalSec;
-      RateLimitBurst = toString console.rateLimitBurst;
-    }
-    // lib.optionalAttrs (console.systemMaxUse != null) {
-      SystemMaxUse = console.systemMaxUse;
-    }
-    // lib.optionalAttrs (console.systemMaxFileSize != null) {
-      SystemMaxFileSize = console.systemMaxFileSize;
-    }
-    // lib.optionalAttrs (console.runtimeMaxUse != null) {
-      RuntimeMaxUse = console.runtimeMaxUse;
-    }
-    // lib.optionalAttrs (console.maxRetentionSec != null) {
-      MaxRetentionSec = console.maxRetentionSec;
-    };
+  consoleJournalSettings = {
+    ForwardToConsole = "yes";
+    MaxLevelConsole = console.maxLevelConsole;
+    RateLimitIntervalSec = console.rateLimitIntervalSec;
+    RateLimitBurst = toString console.rateLimitBurst;
+  }
+  // lib.optionalAttrs (console.systemMaxUse != null) {
+    SystemMaxUse = console.systemMaxUse;
+  }
+  // lib.optionalAttrs (console.systemMaxFileSize != null) {
+    SystemMaxFileSize = console.systemMaxFileSize;
+  }
+  // lib.optionalAttrs (console.runtimeMaxUse != null) {
+    RuntimeMaxUse = console.runtimeMaxUse;
+  }
+  // lib.optionalAttrs (console.maxRetentionSec != null) {
+    MaxRetentionSec = console.maxRetentionSec;
+  };
 in
 {
   options.nixvps.lifeline = {
@@ -450,7 +463,16 @@ in
       };
 
       maxLevelConsole = lib.mkOption {
-        type = lib.types.enum [ "emerg" "alert" "crit" "err" "warning" "notice" "info" "debug" ];
+        type = lib.types.enum [
+          "emerg"
+          "alert"
+          "crit"
+          "err"
+          "warning"
+          "notice"
+          "info"
+          "debug"
+        ];
         default = "err";
         description = ''
           `MaxLevelConsole` in journald.conf — only journal entries at
@@ -680,7 +702,10 @@ in
         after = [ "sshd.service" ];
         requires = [ "sshd.service" ];
         wantedBy = [ "multi-user.target" ];
-        path = [ pkgs.iproute2 pkgs.util-linux ];
+        path = [
+          pkgs.iproute2
+          pkgs.util-linux
+        ];
         serviceConfig.Type = "oneshot";
         script = ''
           set -uo pipefail
@@ -704,36 +729,41 @@ in
       };
     })
 
-    (lib.mkIf console.enable (lib.mkMerge [
-      {
-        # NixOS list-typed options merge by concatenation across modules;
-        # if another module also adds a "console=" kernel parameter, the
-        # kernel's own rule (the LAST "console=" wins as the primary
-        # /dev/console) decides which one you actually see output on —
-        # check your host's final `boot.kernelParams` if you need this one
-        # to be primary.
-        boot.kernelParams = [ "console=${console.device},${toString console.baud}n8" ];
+    (lib.mkIf console.enable (
+      lib.mkMerge [
+        {
+          # NixOS list-typed options merge by concatenation across modules;
+          # if another module also adds a "console=" kernel parameter, the
+          # kernel's own rule (the LAST "console=" wins as the primary
+          # /dev/console) decides which one you actually see output on —
+          # check your host's final `boot.kernelParams` if you need this one
+          # to be primary.
+          boot.kernelParams = [ "console=${console.device},${toString console.baud}n8" ];
 
-        services.journald.settings.Journal =
-          (if consoleHasJournalCaps then lib.mkForce else lib.mkDefault)
-            consoleJournalSettings;
+          services.journald.settings.Journal =
+            (if consoleHasJournalCaps then lib.mkForce else lib.mkDefault)
+              consoleJournalSettings;
 
-        # NixOS's systemd getty-generator auto-enables `serial-getty@<tty>`
-        # for any tty named in a `console=` kernel parameter, so listing
-        # `device` in `boot.kernelParams` above is sufficient to get a
-        # normal login prompt on it without wiring the unit by hand.
-      }
+          # NixOS's systemd getty-generator auto-enables `serial-getty@<tty>`
+          # for any tty named in a `console=` kernel parameter, so listing
+          # `device` in `boot.kernelParams` above is sufficient to get a
+          # normal login prompt on it without wiring the unit by hand.
+        }
 
-      (lib.mkIf console.serialAutologin {
-        systemd.services."serial-getty@${console.device}".serviceConfig.ExecStart = lib.mkForce
-          "${pkgs.util-linux}/bin/agetty --autologin root --keep-baud ${console.device} ${toString console.baud},38400,9600 $TERM";
-      })
-    ]))
+        (lib.mkIf console.serialAutologin {
+          systemd.services."serial-getty@${console.device}".serviceConfig.ExecStart =
+            lib.mkForce "${pkgs.util-linux}/bin/agetty --autologin root --keep-baud ${console.device} ${toString console.baud},38400,9600 $TERM";
+        })
+      ]
+    ))
 
     (lib.mkIf hb.enable {
       systemd.services.lifeline-heartbeat = {
         description = "Dead-man's-switch heartbeat ping (failure is journal-only -- alerting is the receiver's job)";
-        path = [ pkgs.curl pkgs.util-linux ];
+        path = [
+          pkgs.curl
+          pkgs.util-linux
+        ];
         serviceConfig.Type = "oneshot";
         script = ''
           set -uo pipefail

@@ -1,27 +1,32 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
-{ pkgs, nixpkgs, system }:
+{
+  pkgs,
+  nixpkgs,
+  system,
+}:
 
 let
-  config = (nixpkgs.lib.nixosSystem {
-    inherit system;
-    modules = [
-      ../modules/pull-update.nix
-      {
-        networking.hostName = "test-vps";
-        nixvps.pullUpdate = {
-          enable = true;
-          cache = "https://cache.example.invalid";
-          domain = "example.invalid";
-        };
-        boot.loader.grub.enable = false;
-        fileSystems."/" = {
-          device = "none";
-          fsType = "tmpfs";
-        };
-        system.stateVersion = "25.05";
-      }
-    ];
-  }).config;
+  config =
+    (nixpkgs.lib.nixosSystem {
+      inherit system;
+      modules = [
+        ../modules/pull-update.nix
+        {
+          networking.hostName = "test-vps";
+          nixvps.pullUpdate = {
+            enable = true;
+            cache = "https://cache.example.invalid";
+            domain = "example.invalid";
+          };
+          boot.loader.grub.enable = false;
+          fileSystems."/" = {
+            device = "none";
+            fsType = "tmpfs";
+          };
+          system.stateVersion = "25.05";
+        }
+      ];
+    }).config;
 in
 assert config.nixvps.pullUpdate.allowKnownGenerationRollback == false;
 assert config.systemd.services.pull-update.restartIfChanged == false;

@@ -39,7 +39,12 @@
 # Reusable for any small node that can't rely on a controller pushing to it;
 # enable via options.nixvps.pullUpdate.enable.
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.nixvps.pullUpdate;

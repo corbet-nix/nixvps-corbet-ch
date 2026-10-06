@@ -14,7 +14,12 @@
 #
 # Enable via `nixvps.tinyVm.enable = true;`.
 
-{ config, lib, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.nixvps.tinyVm;
@@ -25,7 +30,11 @@ in
 
     rootMountOptions = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "compress=zstd" "noatime" "space_cache=v2" ];
+      default = [
+        "compress=zstd"
+        "noatime"
+        "space_cache=v2"
+      ];
       description = ''
         Mount options applied to the `/` filesystem when it is btrfs.
         `compress=zstd` trades a little CPU for meaningfully less disk I/O
