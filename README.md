@@ -1,13 +1,20 @@
 # nixvps
 
-**NixOS on sub-1GB VPSes, down to a 256MB floor.**
+**NixOS on cloud-hosted VPS hardware of any size.**
 
-NixOS guest policy for tiny VMs: conservative runtime profiles,
-provider-facing guest requirements, and lifelines for machines with very
-little RAM. Boot policy belongs to
-[nixboot](https://github.com/corbet-nix/nixboot-corbet-ch), and every
-delivery path belongs to
-[nixdeploy](https://github.com/corbet-nix/nixdeploy-corbet-ch).
+nixvps is the NixOS guest policy for hardware we rent and must adapt to:
+cloud VPSes of every size, from the 256MB `nano` floor through `tiny-vm` up to
+the `standard` tier for 4 GB and larger. Whatever firmware, disk, network and
+virtio drivers the provider hands out are facts to accommodate, not choices.
+That is the dividing line to
+[nixnas](https://github.com/corbet-nix/nixnas-corbet-ch): nixnas is for
+hardware we control, nixvps for hardware someone else controls.
+
+nixvps owns no plane concern of its own. It consumes the plane repos and only
+answers the VPS-specific questions. Boot policy belongs to
+[nixboot](https://github.com/corbet-nix/nixboot-corbet-ch) (nixvps is a flake
+input consumer of it, see `boot-hybrid` below), and every delivery path belongs
+to [nixdeploy](https://github.com/corbet-nix/nixdeploy-corbet-ch).
 
 This repository still contains its earlier `pull-update`, `deploy-target`,
 and `image-bake` implementations. They are deprecated ownership overlaps to
@@ -27,15 +34,26 @@ centralized push deployments can't reach behind NAT/firewalls anyway.
 receiver side only — configure a node to pull and trust; the producer side
 (binary cache, signing, CI/publishing) is intentionally yours to bring.
 
-## The six current modules
+## The eight current modules
 
 - **`tiny-vm.nix`** — a conservative baseline profile for the ~1 vCPU / ~1 GB
   RAM class: btrfs mount tuning, bounded journald, clamped `nix-daemon` (build
   parallelism, cores), automatic GC, and capped boot-loader generation count.
   Every setting uses `lib.mkDefault`, so overrides are painless.
+- **`standard.nix`** — the tier for sizeable VPS (roughly 4 GB RAM and up,
+  several vCPUs): bounded journald and weekly automatic GC, and deliberately no
+  `nix-daemon` clamping, so rebuilds use every core. Every setting is
+  `lib.mkDefault`.
 - **`nano.nix`** — an even tighter profile for the 256MB–512MB absolute floor:
   serial builds only, aggressive journal and systemd limits, minimal units,
   constant-memory monitoring. Designed for the edge of viability.
+- **`boot-hybrid.nix`** — one disk that boots under both BIOS and UEFI, which
+  is what providers with SeaBIOS panels need today and UEFI later. It invokes
+  nixboot with `loader.program = "limine"` (BIOS stage in a GPT BIOS boot
+  partition, removable-path EFI binary on the ESP, no NVRAM writes) and passes
+  it the disk, partition index, ESP mount point and generation count. GRUB is
+  never involved. The flake export composes nixboot (and the `boot.lanzaboote`
+  option declarations nixboot requires) for you.
 - **`pull-update.nix`** — the earlier autonomous, reboot-less, pull-based self-update for
   unreachable nodes. On a timer, the node fetches a signed closure pointer,
   verifies it, switches live, runs a local health check, and rolls back on
@@ -87,8 +105,10 @@ system-shape and delivery problems.
 
 ## Status
 
-**Pre-alpha, modules real; ownership migration incomplete.** Six modules exist and work:
+**Pre-alpha, modules real; ownership migration incomplete.** Eight modules exist and work:
 
+- `nixosModules.standard` (`modules/standard.nix`)
+- `nixosModules.boot-hybrid` (`modules/boot-hybrid.nix`)
 - `nixosModules.tiny-vm` (`modules/tiny-vm.nix`)
 - `nixosModules.nano` (`modules/nano.nix`)
 - `nixosModules.pull-update` (`modules/pull-update.nix`)
@@ -96,7 +116,7 @@ system-shape and delivery problems.
 - `nixosModules.image-bake` (`modules/image-bake.nix`)
 - `nixosModules.lifeline` (`modules/lifeline.nix`)
 
-All six are functional, but the delivery and boot-image surfaces still
+All eight are functional, but the delivery and boot-image surfaces still
 reflect the repository's earlier, broader scope. `lifeline.nix` has
 evaluation coverage but has not been exercised on a real VM. The boundary
 above is the target; source removal and consumer migration have not happened
@@ -104,11 +124,60 @@ merely because the documentation now names it.
 
 ## Usage
 
-The six modules work independently or together. Start with the base profile
-(`tiny-vm` for 1GB, `nano` for 256MB–512MB), then layer `pull-update` and/or
+The modules work independently or together. Start with the base profile
+(`standard` for 4 GB and up, `tiny-vm` for 1GB, `nano` for 256MB–512MB), add
+`boot-hybrid` where the provider's firmware may be BIOS or UEFI, then layer `pull-update` and/or
 `deploy-target`, optionally `image-bake` for boot-from-prebuilt, and
 `lifeline` for the four independently toggleable "never lose this box"
 mechanisms.
+
+### standard: Baseline for 4 GB and larger
+
+A box with room to spare needs bounds, not clamps: the journal and old
+generations are capped so they cannot grow forever, and the nix-daemon keeps
+nix's own `auto` parallelism. All values are `lib.mkDefault`.
+
+```nix
+{
+  imports = [ nixvps.nixosModules.standard ];
+  nixvps.standard.enable = true;
+  # nixvps.standard.journalMaxUse = "1G";
+  # nixvps.standard.journalRuntimeMaxUse = "200M";
+  # nixvps.standard.gcOlderThan = "14d";
+}
+```
+
+### boot-hybrid: BIOS and UEFI from one disk, through nixboot
+
+The disk layout is yours (nixvps never partitions): a GPT disk with a ~1 MiB
+BIOS boot partition (type EF02) and a FAT ESP mounted at `/boot`. This module
+only tells nixboot which disk and partition to use; nixboot owns the loader.
+
+```nix
+{
+  imports = [ nixvps.nixosModules.boot-hybrid ];
+  nixvps.boot.hybrid = {
+    enable = true;
+    # disk = "/dev/sda";          # whole disk that gets Limine's BIOS stage 1
+    # biosPartitionIndex = 1;     # 1-based GPT index of the BIOS boot partition
+    # espMountPoint = "/boot";    # where the ESP is mounted
+    # generations = 10;           # generations kept in the boot menu
+    # fileChecksums = "enforce";  # "off" | "warn" | "enforce" | null; Limine file hash check
+  };
+}
+```
+
+This sets `nixboot.loader.program = "limine"` and
+`nixboot.loader.efiVariables = "removable"`, so under UEFI the firmware finds
+`\EFI\BOOT\BOOTX64.EFI` without any NVRAM entry. A consumer that composes
+nixboot or lanzaboote itself should point nixvps' inputs at its own
+(`inputs.nixvps.inputs.nixboot.follows = "nixboot"`), so each module is
+imported once.
+
+Limine also verifies a BLAKE2b hash of every file it loads and, by default
+(`fileChecksums = "enforce"`), refuses to boot one that no longer matches. That
+catches a corrupted ESP, not a tampered one (see nixboot's CONTRACT.md, B18);
+set `fileChecksums = "warn"` where a dead box is worse than a warning.
 
 ### tiny-vm: Conservative baseline for 1GB RAM
 
@@ -484,6 +553,8 @@ all four `nixvps.lifeline.*` mechanisms together.
 
 Modules built and working:
 
+- [x] 4 GB-and-up standard profile — `modules/standard.nix`
+- [x] Hybrid BIOS + UEFI boot through nixboot (Limine) — `modules/boot-hybrid.nix`
 - [x] 1GB-RAM base profile — `modules/tiny-vm.nix`
 - [x] 256MB–512MB floor profile — `modules/nano.nix`
 - [x] Pull-based self-update — `modules/pull-update.nix`
@@ -493,7 +564,7 @@ Modules built and working:
 
 Future work:
 
-- [ ] Example minimal configuration wiring all six together
+- [ ] Example minimal configuration wiring all eight together
 - [ ] Full documentation and quickstart guide
 - [ ] Tested image-build outputs for common cloud providers
 
