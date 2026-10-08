@@ -10,14 +10,6 @@
       url = "git+https://git.corbet.ch/corbet-nix/nixboot-corbet-ch.git?allRefs=1";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-
-    # nixboot writes boot.lanzaboote.* unconditionally (even for Limine), so those option
-    # declarations must exist on every host that composes it. Nothing of lanzaboote is built
-    # or enabled: only its module is imported.
-    lanzaboote = {
-      url = "github:nix-community/lanzaboote";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
   };
 
   outputs =
@@ -25,7 +17,6 @@
       self,
       nixpkgs,
       nixboot,
-      lanzaboote,
     }:
     let
       systems = [
@@ -53,14 +44,14 @@
         # Enable via `nixvps.lifeline.<mechanism>.enable = true;`.
         lifeline = ./modules/lifeline.nix;
         # Limine hybrid BIOS + UEFI boot, configured through nixboot (which owns the loader policy
-        # and never supports GRUB). The wrapper composes nixboot and the lanzaboote option
-        # declarations it requires. A consumer that composes either itself should make nixvps'
-        # inputs follow its own, so each module file is imported once.
+        # and never supports GRUB). The wrapper composes nixboot; lanzaboote is an optional nixboot
+        # backend that Limine hosts never need, so it is neither an input nor imported here. A
+        # consumer that composes nixboot itself should make nixvps' input follow its own, so the
+        # module file is imported once.
         # Enable via `nixvps.boot.hybrid.enable = true;`. See modules/boot-hybrid.nix.
         boot-hybrid = {
           imports = [
             nixboot.nixosModules.nixboot
-            lanzaboote.nixosModules.lanzaboote
             ./modules/boot-hybrid.nix
           ];
         };

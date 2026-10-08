@@ -11,8 +11,8 @@
 # nixvps does not implement any boot logic. It only answers the VPS-specific
 # questions (which disk, which partition) and hands them to nixboot, which owns
 # the loader policy and never supports GRUB. The flake wrapper in
-# `nixosModules.boot-hybrid` composes nixboot (and the lanzaboote option
-# declarations nixboot writes to) for you; this file is the policy only.
+# `nixosModules.boot-hybrid` composes nixboot for you (lanzaboote is an optional
+# nixboot backend that Limine does not use); this file is the policy only.
 #
 # The disk layout itself is the consumer's: nixvps never partitions anything.
 # It expects a GPT disk with a ~1 MiB BIOS boot partition and a FAT ESP

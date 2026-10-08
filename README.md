@@ -52,8 +52,9 @@ receiver side only — configure a node to pull and trust; the producer side
   nixboot with `loader.program = "limine"` (BIOS stage in a GPT BIOS boot
   partition, removable-path EFI binary on the ESP, no NVRAM writes) and passes
   it the disk, partition index, ESP mount point and generation count. GRUB is
-  never involved. The flake export composes nixboot (and the `boot.lanzaboote`
-  option declarations nixboot requires) for you.
+  never involved. The flake export composes nixboot for you; lanzaboote is an
+  optional nixboot backend that Limine hosts do not need, so nixvps has no
+  lanzaboote input.
 - **`pull-update.nix`** — the earlier autonomous, reboot-less, pull-based self-update for
   unreachable nodes. On a timer, the node fetches a signed closure pointer,
   verifies it, switches live, runs a local health check, and rolls back on
@@ -170,8 +171,8 @@ only tells nixboot which disk and partition to use; nixboot owns the loader.
 This sets `nixboot.loader.program = "limine"` and
 `nixboot.loader.efiVariables = "removable"`, so under UEFI the firmware finds
 `\EFI\BOOT\BOOTX64.EFI` without any NVRAM entry. A consumer that composes
-nixboot or lanzaboote itself should point nixvps' inputs at its own
-(`inputs.nixvps.inputs.nixboot.follows = "nixboot"`), so each module is
+nixboot itself should point nixvps' input at its own
+(`inputs.nixvps.inputs.nixboot.follows = "nixboot"`), so the module is
 imported once.
 
 Limine also verifies a BLAKE2b hash of every file it loads and, by default
