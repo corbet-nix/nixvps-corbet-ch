@@ -11,7 +11,7 @@
         "lastModified": 1791503222,
         "narHash": "sha256-Zj4X44jqqdHH3CokDf4IZvRV5T+jB/iM56eH5RL2BnQ=",
         "ref": "refs/heads/main",
-        "rev": "88e07b25048040c645cbfeb3d922aa2ff0d930c4",
+        "rev": "6e00b6a78d889112107e947b3972a0630de0b6ab",
         "revCount": 83,
         "type": "git",
         "url": "https://git.corbet.ch/corbet-nix/nixboot-corbet-ch.git"
