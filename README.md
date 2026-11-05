@@ -16,11 +16,14 @@ answers the VPS-specific questions. Boot policy belongs to
 input consumer of it, see `boot-hybrid` below), and every delivery path belongs
 to [nixdeploy](https://github.com/corbet-nix/nixdeploy-corbet-ch).
 
-This repository still contains its earlier `pull-update`, `deploy-target`,
-and `image-bake` implementations. They are deprecated ownership overlaps to
-remove as their consumers move to nixdeploy and nixboot. The current-to-target
-split is recorded explicitly below rather than describing a source migration
-that has not happened yet as complete.
+The earlier pull-based updater (`pull-update`) and the delivery half of
+`deploy-target` (the inbound deploy key, the staging directory, the
+substitution clamp and the in-place ceiling) were removed on 2026-11-05, once
+no consumer was left; nixdeploy's receiver owns those now, and `deploy-target`
+keeps only the guest's cache trust. `image-bake` is still a deprecated
+ownership overlap, to remove as its consumers move to nixboot. The
+current-to-target split is recorded explicitly below rather than describing a
+source migration that has not happened yet as complete.
 
 ## The pitch
 
@@ -55,15 +58,10 @@ receiver side only — configure a node to pull and trust; the producer side
   never involved. The flake export composes nixboot for you; lanzaboote is an
   optional nixboot backend that Limine hosts do not need, so nixvps has no
   lanzaboote input.
-- **`pull-update.nix`** — the earlier autonomous, reboot-less, pull-based self-update for
-  unreachable nodes. On a timer, the node fetches a signed closure pointer,
-  verifies it, switches live, runs a local health check, and rolls back on
-  failure. No reboot anywhere in the cycle.
-- **`deploy-target.nix`** — the earlier passive-receiver counterpart. Configures a node
-  to trust a signed binary cache (`substituters` + `trusted-public-keys`, with
-  `require-sigs` enforced) and to accept inbound deploys via SSH. No timers, no
-  polling, no health checks — just trust setup. Use alone for push-deployment,
-  or with `pull-update` for hybrid (push + pull) nodes.
+- **`deploy-target.nix`** — the guest's cache trust. Configures a node to trust a
+  signed binary cache (`substituters` + `trusted-public-keys`, with
+  `require-sigs` enforced). Nothing else: the deploy identity, the transfer
+  limits and every update trigger belong to nixdeploy.
 - **`image-bake.nix`** — the current generic repart image implementation. It bakes a
   bootable disk image instead of install-on-first-boot.
   Boot from a pre-built, signed image directly, skipping the build step entirely
@@ -94,10 +92,10 @@ provider guest requirements and serial/lifeline behavior. It does not own:
 - concrete cache URLs and keys, host names, provider image identities,
   health endpoints or resource ceilings — those are private consumer data.
 
-The existing `pull-update.nix` and delivery parts of `deploy-target.nix`
-predate this separation and remain until their consumers migrate. See
-[BUILD-CONTRACT.md](BUILD-CONTRACT.md) for their currently implemented
-contract; it is not the target design.
+The earlier `pull-update.nix` and the delivery parts of `deploy-target.nix`
+predated this separation and were removed on 2026-11-05.
+[BUILD-CONTRACT.md](BUILD-CONTRACT.md) is kept as the record of the contract
+they implemented; it is not the target design.
 
 **Memory-pressure tuning.** Deep `zram`/`zswap`/OOM-killer engineering belongs
 to the sibling [nixram](https://github.com/corbet-nix/nixram-corbet-ch)
@@ -106,18 +104,17 @@ system-shape and delivery problems.
 
 ## Status
 
-**Pre-alpha, modules real; ownership migration incomplete.** Eight modules exist and work:
+**Pre-alpha, modules real; ownership migration incomplete.** Seven modules exist and work:
 
 - `nixosModules.standard` (`modules/standard.nix`)
 - `nixosModules.boot-hybrid` (`modules/boot-hybrid.nix`)
 - `nixosModules.tiny-vm` (`modules/tiny-vm.nix`)
 - `nixosModules.nano` (`modules/nano.nix`)
-- `nixosModules.pull-update` (`modules/pull-update.nix`)
 - `nixosModules.deploy-target` (`modules/deploy-target.nix`)
 - `nixosModules.image-bake` (`modules/image-bake.nix`)
 - `nixosModules.lifeline` (`modules/lifeline.nix`)
 
-All eight are functional, but the delivery and boot-image surfaces still
+All seven are functional, but the boot-image surface still
 reflect the repository's earlier, broader scope. `lifeline.nix` has
 evaluation coverage but has not been exercised on a real VM. The boundary
 above is the target; source removal and consumer migration have not happened
@@ -127,8 +124,8 @@ merely because the documentation now names it.
 
 The modules work independently or together. Start with the base profile
 (`standard` for 4 GB and up, `tiny-vm` for 1GB, `nano` for 256MB–512MB), add
-`boot-hybrid` where the provider's firmware may be BIOS or UEFI, then layer `pull-update` and/or
-`deploy-target`, optionally `image-bake` for boot-from-prebuilt, and
+`boot-hybrid` where the provider's firmware may be BIOS or UEFI, then layer
+`deploy-target` for cache trust, optionally `image-bake` for boot-from-prebuilt, and
 `lifeline` for the four independently toggleable "never lose this box"
 mechanisms.
 
@@ -243,94 +240,15 @@ serial builds, tighter journal limits, and simpler systemd configuration.
 }
 ```
 
-### pull-update: Autonomous reboot-less self-update
+### deploy-target: Trust a signed cache
 
-A node a central deploy pipeline cannot reach (no stable inbound route, or
-behind a NAT/firewall) can instead pull updates on a timer. The node
-retrieves a DNS TXT pointer to the target system closure, substitutes it
-(signature-verified) from your binary cache, switches to it *live* (no
-reboot), then verifies the workload with a local health check. If the health
-check fails, the node rolls back automatically — a stand-in for a push
-controller's remote rollback, which only works when the controller can still
-reach the node.
+A node running a deploy-target trusts a signed binary cache (`substituters` +
+`trusted-public-keys`) with `require-sigs` enforced, so unsigned or
+wrongly-signed closures are never accepted.
 
-A pointer naming a store path already known as an older system-profile
-generation is rejected before activation. This prevents an old but correctly
-signed DNS value from downgrading a healthy node and restarting its workload.
-An intentional rollback must temporarily set
-`allowKnownGenerationRollback = true`; previously unseen targets still use the
-normal cache-signature and health gates because a store path has no inherent
-sequence number.
-
-The receiver activates as root, but it keeps its own state in
-`/var/lib/pull-update` and Nix's binary-cache metadata in
-`/var/cache/pull-update`; timer runs do not write Nix state into `/root`.
-
-Enable alongside `deploy-target` for a node that both pulls *and* accepts
-pushes from a controller when it is reachable.
-
-```nix
-{
-  inputs.nixvps.url = "github:<you>/nixvps";
-
-  outputs = { self, nixpkgs, nixvps }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        nixvps.nixosModules.pull-update
-        {
-          nixvps.pullUpdate = {
-            enable = true;
-
-            # REQUIRED: the signed binary cache to pull closures from.
-            cache = "https://cache.example.com";
-
-            # REQUIRED unless you set `pointerName` directly: the DNS zone
-            # under which _deploy.<hostname>.<domain> TXT record is published
-            # by your build pipeline after each build.
-            domain = "example.com";
-
-            # Optional: HTTP endpoint to check after a switch. If it does not
-            # return 2xx, the switch is rolled back. (default: null / units-only)
-            healthUrl = "https://example.com/health";
-
-            # Systemd units that must all be active after a switch.
-            # Replace with the units your workload depends on.
-            # (default: ["sshd"] — only ensures the VM is reachable)
-            healthUnits = [ "sshd" "my-app" ];
-
-            # Deliberate rollback escape hatch. Leave false for normal pulls.
-            # (default: false)
-            allowKnownGenerationRollback = false;
-
-            # Delay before the first pull after boot.
-            # (default: "10min")
-            onBootSec = "10min";
-
-            # Interval between pulls (OnUnitActiveSec).
-            # (default: "1d" — once a day; a missed tick doesn't cause a pile-up)
-            interval = "1d";
-          };
-        }
-      ];
-    };
-  };
-}
-```
-
-### deploy-target: Trust a signed cache, accept signed deploys
-
-A node running a deploy-target is configured to:
-1. Trust a signed binary cache (`substituters` + `trusted-public-keys`) with
-   `require-sigs` enforced — so unsigned or wrongly-signed closures are never
-   accepted.
-2. Accept inbound SSH deploys: one or more SSH public keys are added to
-   root's `authorized_keys`, allowing a controller or operator to log in and
-   run `nixos-rebuild switch` or another deploy tool.
-
-This module performs *no* deploy logic itself — no timers, no polling, no
-health checks. Use it standalone for a push-deployed node, or alongside
-`pull-update` for a node that also self-updates; the two modules do not
-conflict.
+This module performs *no* deploy logic itself: no timers, no polling, no
+health checks, no SSH deploy key and no transfer limits. Delivery, including
+the receiver's substitution clamp and its in-place ceiling, is nixdeploy's.
 
 ```nix
 {
@@ -356,24 +274,11 @@ conflict.
             # (default: [] / empty)
             trustedPublicKeys = [ "cache.example.com-1:base64-encoded-key=" ];
 
-            # SSH public keys for the deploy identity (added to root's
-            # authorized_keys additively — existing keys are preserved).
-            # (default: [] / empty)
-            deployAuthorizedKeys = [ "ssh-ed25519 AAAA... deploy@example" ];
-
             # Whether the nix daemon requires a valid signature before accepting
             # any substituted path. Leave on unless you specifically trust unsigned
             # closures.
             # (default: true)
             requireSigs = true;
-
-            # Substitution RAM-safety clamp for a constrained receiver — bounds
-            # parallel HTTP connections and the per-download in-RAM buffer so a
-            # large closure's substitution can't OOM the box on download
-            # parallelism alone. (default: null / nix's own default, both)
-            # Resource limits and an in-place delta ceiling are available,
-            # but deliberately omitted here: they are properties of the real
-            # receiving host and belong in its private configuration.
           };
         }
       ];
@@ -546,7 +451,7 @@ any subset — none of them depend on each other.
 ## Full example
 
 See [`examples/configuration.nix`](examples/configuration.nix) for a minimal
-flake that enables the `tiny-vm`/`pull-update`/`deploy-target` trio together
+flake that enables `tiny-vm` and `deploy-target` together
 on a single host, and [`examples/lifeline.nix`](examples/lifeline.nix) for
 all four `nixvps.lifeline.*` mechanisms together.
 
@@ -558,8 +463,8 @@ Modules built and working:
 - [x] Hybrid BIOS + UEFI boot through nixboot (Limine) — `modules/boot-hybrid.nix`
 - [x] 1GB-RAM base profile — `modules/tiny-vm.nix`
 - [x] 256MB–512MB floor profile — `modules/nano.nix`
-- [x] Pull-based self-update — `modules/pull-update.nix`
-- [x] Deploy-target (trusted cache + SSH deploy) — `modules/deploy-target.nix`
+- [x] Deploy-target (trusted signed cache) — `modules/deploy-target.nix`
+- ~~Pull-based self-update (`modules/pull-update.nix`)~~ — removed 2026-11-05; delivery is nixdeploy's
 - [x] Image-bake (boot from prebuilt) — `modules/image-bake.nix`
 - [x] Lifeline (watchdog + sshLifeline + console + heartbeat) — `modules/lifeline.nix`
 

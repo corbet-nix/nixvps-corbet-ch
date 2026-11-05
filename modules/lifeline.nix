@@ -55,10 +55,13 @@ let
   ];
 
   # The watchdog is the one piece here with real state (how long has this
-  # box been isolated, how many tier-1 attempts already ran), so — like
-  # pull-update.nix — it is written as one explicit, lock-serialised script
+  # box been isolated, how many tier-1 attempts already ran), so it is
+  # written as one explicit, lock-serialised script
   # rather than a bag of small systemd units, and reasoned about as a single
-  # state machine.
+  # state machine. (The script's own `set -e` note below still points at the removed
+  # pull-update.nix. Its reason: an errexit script aborts on the first non-zero, e.g.
+  # `systemctl is-active` on an inactive unit, and skips its own recovery. The note stays
+  # byte-identical so the hosts that run this script keep their exact toplevel.)
   lifelineWatchdog = pkgs.writeShellScript "lifeline-watchdog" ''
     #!${pkgs.runtimeShell}
     # NOTE: deliberately NO `set -e` (see pull-update.nix for why): a single

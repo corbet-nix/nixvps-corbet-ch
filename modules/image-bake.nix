@@ -217,7 +217,7 @@ let
   # A single type-1 (BLS) boot entry naming "generation 1" — the image is a
   # fresh bake, so there is exactly one generation to boot into. Subsequent
   # generations/updates are the consumer's own update mechanism's problem
-  # (e.g. nixvps' own `pull-update.nix`, or plain `nixos-rebuild switch`),
+  # (e.g. a nixdeploy receiver, or plain `nixos-rebuild switch`),
   # not this module's.
   bootEntry = ''
     title ${config.system.nixos.distroName}

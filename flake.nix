@@ -27,7 +27,6 @@
     in
     {
       nixosModules = {
-        pull-update = ./modules/pull-update.nix;
         tiny-vm = ./modules/tiny-vm.nix;
         deploy-target = ./modules/deploy-target.nix;
         nano = ./modules/nano.nix;
@@ -76,13 +75,6 @@
               self.nixosModules.boot-hybrid
               self.nixosModules.standard
             ];
-          };
-          pull-update-generation-guard = import ./checks/pull-update-generation-guard.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-          };
-          pull-update-module-eval = import ./checks/pull-update-module-eval.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
           };
           lifeline-host-health = import ./checks/lifeline-host-health.nix {
             pkgs = nixpkgs.legacyPackages.${system};

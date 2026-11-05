@@ -1,5 +1,7 @@
 # Reboot-less switching for tiny VMs
 
+> **Note (2026-11-05):** the `pull-update` module this study describes was removed; delivery is nixdeploy's. The study is kept as the record of its reasoning.
+
 ## The problem
 
 A tiny cloud VM (1 GB RAM, 1 vCPU) cannot build locally. Running `nixos-rebuild switch` forks derivation builders as separate processes that all compete for the same small RAM pool; builds frequently OOM and leave the box unreachable. Even with a pre-built binary cache, a naive deployment reboots on kernel changes—risky without console access. A push-based deploy controller requires stable inbound network access, which is unreliable for VMs behind NAT or in high-latency regions.

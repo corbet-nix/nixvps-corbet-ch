@@ -3,21 +3,17 @@
 Minimal, working, option-accurate example configurations showing how to use
 the nixvps modules in a real NixOS flake.
 
-## Minimal example with all three modules
+## Minimal example with tiny-vm and deploy-target
 
 **`configuration.nix`** — a complete flake demonstrating:
 
 - `nixvps.tinyVm` enabled with defaults (btrfs tuning, clamped journald,
   nix build parallelism capped to 1/1, weekly GC at 30d)
-- `nixvps.pullUpdate` enabled and wired to pull from a signed binary cache
-  on a daily timer, with health checks on `sshd` and a placeholder workload
-  unit
-- `nixvps.deployTarget` enabled to trust the same cache and accept SSH
-  deploys from a placeholder key
+- `nixvps.deployTarget` enabled to trust a signed binary cache
 
-All values are generic (cache.example.com, example.com, placeholder keys);
-swap in your own domain, cache URL, signing keys, and workload units before
-deploying.
+All values are generic (cache.example.com, a placeholder key); swap in your
+own cache URL and signing key before deploying. Delivery (a receiver that
+fetches and activates signed targets) is nixdeploy's.
 
 To check parsing: `nix-instantiate --parse configuration.nix`.
 

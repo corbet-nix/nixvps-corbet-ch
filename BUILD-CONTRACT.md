@@ -1,9 +1,11 @@
 # The Current Build Contract: Producer ↔ Node
 
-This document describes the delivery contract implemented by
-`pull-update.nix` and `deploy-target.nix` today. It is retained for users of
-those modules; it is not the target ownership boundary for the wider nix*
-family.
+**Historical record.** This document describes the delivery contract that
+`pull-update.nix` and the delivery half of `deploy-target.nix` implemented
+until 2026-11-05, when both were removed (no consumer was left; delivery is
+nixdeploy's). `deploy-target.nix` keeps only the cache trust described in its
+own header. Nothing below is an interface of the current repository, and it
+is not the target ownership boundary for the wider nix* family.
 
 In that target model, `nixvps` describes the constrained VPS guest,
 `nixboot` owns its boot artifacts, and `nixdeploy` is the sole owner of build

@@ -1,5 +1,7 @@
 # deploy-rs `magicRollback` cannot bootstrap a custom `tempPath`
 
+> **Note (2026-11-05):** `nixvps.deployTarget.stagingDir` was removed with the rest of deploy-target's delivery half; a receiver's staging directory is nixdeploy's. The study is kept as the record of its reasoning.
+
 **Finding:** with `magicRollback = true` and a `tempPath` outside `/tmp`, the FIRST deploy to a node
 fails unless that directory already exists. deploy-rs creates it — but strictly after the step that
 needs it.

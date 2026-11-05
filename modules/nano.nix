@@ -10,8 +10,9 @@
 #   memory-hungry defaults a box this small cannot afford, and it forces
 #   the nix-daemon into substitute-only mode so a stray `nixos-rebuild
 #   switch` cannot try to build something on-box and OOM the whole
-#   machine. It pairs with `nixvps.deploy-target` / `nixvps.pull-update`
-#   to actually deliver pre-built closures from elsewhere.
+#   machine. It pairs with `nixvps.deploy-target` (cache trust) and a
+#   delivery receiver (nixdeploy) to actually deliver pre-built closures
+#   from elsewhere.
 #
 #   This module does NOT do RAM-pressure *tuning*. There is no zram
 #   percentage/algorithm choice here, no zswap, no oomd policy, no memory
@@ -24,8 +25,8 @@
 #   with `services.nixram.mode = "zram"` for the cushion.
 #
 # The three-project split, restated: nixvps/nano.nix = structural
-# survival (this file). nixram = RAM-pressure tuning. pull-update /
-# deploy-target = delivery of pre-built closures. All three compose; none
+# survival (this file). nixram = RAM-pressure tuning. nixdeploy =
+# delivery of pre-built closures. All three compose; none
 # of them substitute for the others.
 #
 # Every setting below uses `lib.mkDefault`, so nothing here fights an
