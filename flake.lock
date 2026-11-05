@@ -7,7 +7,6 @@
         ]
       },
       "locked": {
-        "allRefs": true,
         "lastModified": 1791503222,
         "narHash": "sha256-Zj4X44jqqdHH3CokDf4IZvRV5T+jB/iM56eH5RL2BnQ=",
         "ref": "refs/heads/main",
@@ -17,7 +16,6 @@
         "url": "https://git.corbet.ch/corbet-nix/nixboot-corbet-ch.git"
       },
       "original": {
-        "allRefs": true,
         "type": "git",
         "url": "https://git.corbet.ch/corbet-nix/nixboot-corbet-ch.git"
       }
