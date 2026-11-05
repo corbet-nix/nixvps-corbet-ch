@@ -7,7 +7,7 @@ cloud VPSes of every size, from the 256MB `nano` floor through `tiny-vm` up to
 the `standard` tier for 4 GB and larger. Whatever firmware, disk, network and
 virtio drivers the provider hands out are facts to accommodate, not choices.
 That is the dividing line to
-[nixnas](https://github.com/corbet-nix/nixnas-corbet-ch): nixnas is for
+[nixnas](https://github.com/corbet-nix/nixnas): nixnas is for
 hardware we control, nixvps for hardware someone else controls.
 
 nixvps owns no plane concern of its own. It consumes the plane repos and only
