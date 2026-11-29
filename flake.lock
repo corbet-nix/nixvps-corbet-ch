@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1791503222,
-        "narHash": "sha256-Zj4X44jqqdHH3CokDf4IZvRV5T+jB/iM56eH5RL2BnQ=",
+        "lastModified": 1795506002,
+        "narHash": "sha256-7xBTwO9+3HMFQHF1HBy/6LYpz2Igg2DpS2ZLvL/tOQI=",
         "ref": "refs/heads/main",
-        "rev": "6e00b6a78d889112107e947b3972a0630de0b6ab",
-        "revCount": 83,
+        "rev": "9416720a63fa211d372c68ed40f64fcf9eb90066",
+        "revCount": 61,
         "type": "git",
         "url": "https://git.corbet.ch/corbet-nix/nixboot-corbet-ch.git"
       },
@@ -22,11 +22,11 @@
     },
     "nixpkgs": {
       "locked": {
-        "lastModified": 1789632929,
-        "narHash": "sha256-RjR8AyvGlWuw16XRj7C1YDEw4E27ciuyPeB2nDMzgTU=",
+        "lastModified": 1795911899,
+        "narHash": "sha256-OKvZpNQnLc24N/vuklyiHDYmFT4ZQRb5b3Rovh1/Hkg=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "a32edd7654519351e48e80372a928df336394670",
+        "rev": "e713fda5ec9fad59317d86214b1ee646a11896ea",
         "type": "github"
       },
       "original": {
