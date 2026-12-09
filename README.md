@@ -1,284 +1,249 @@
 # nixvps
 
-**NixOS on cloud-hosted VPS hardware of any size.**
+NixOS modules for cloud-hosted VPS guests, grouped by RAM class: `nano` for
+the ~256 MB floor, `tiny-vm` for the ~1 GB class, and `standard` for 4 GB and
+larger. The repository also provides modules for a minimal deploy target
+(binary-cache trust), a systemd-repart disk-image bake, Limine hybrid
+BIOS/UEFI boot, and a set of headless-VM recovery mechanisms.
 
-nixvps is the NixOS guest policy for hardware we rent and must adapt to:
-cloud VPSes of every size, from the 256MB `nano` floor through `tiny-vm` up to
-the `standard` tier for 4 GB and larger. Whatever firmware, disk, network and
-virtio drivers the provider hands out are facts to accommodate, not choices.
-That is the dividing line to
-[nixnas](https://github.com/corbet-nix/nixnas): nixnas is for
-hardware we control, nixvps for hardware someone else controls.
+The split of responsibilities is stated in the module headers:
+`modules/boot-hybrid.nix` does not implement boot logic; it configures
+[nixboot](https://git.corbet.ch/corbet-nix/nixboot-corbet-ch), which owns the
+loader policy. Delivery logic (update triggers, signed targets, receivers,
+activation, rollback, image upload) is not part of this repository; the
+source comments record that `pull-update.nix` and the delivery half of
+`deploy-target.nix` were removed on 2026-11-05, and that delivery belongs to
+nixdeploy. `modules/deploy-target.nix` now only configures binary-cache
+trust. `modules/image-bake.nix` still constructs the ESP and systemd-boot
+itself; its header describes this as an implemented overlap awaiting
+migration to nixboot.
 
-nixvps owns no plane concern of its own. It consumes the plane repos and only
-answers the VPS-specific questions. Boot policy belongs to
-[nixboot](https://github.com/corbet-nix/nixboot-corbet-ch) (nixvps is a flake
-input consumer of it, see `boot-hybrid` below), and every delivery path belongs
-to [nixdeploy](https://github.com/corbet-nix/nixdeploy-corbet-ch).
+## Flake outputs
 
-The earlier pull-based updater (`pull-update`) and the delivery half of
-`deploy-target` (the inbound deploy key, the staging directory, the
-substitution clamp and the in-place ceiling) were removed on 2026-11-05, once
-no consumer was left; nixdeploy's receiver owns those now, and `deploy-target`
-keeps only the guest's cache trust. `image-bake` is still a deprecated
-ownership overlap, to remove as its consumers move to nixboot. The
-current-to-target split is recorded explicitly below rather than describing a
-source migration that has not happened yet as complete.
+`flake.nix` evaluates for `x86_64-linux` and `aarch64-linux` and provides:
 
-## The pitch
+| Output | Value |
+| --- | --- |
+| `nixosModules.tiny-vm` | `modules/tiny-vm.nix` |
+| `nixosModules.standard` | `modules/standard.nix` |
+| `nixosModules.nano` | `modules/nano.nix` |
+| `nixosModules.deploy-target` | `modules/deploy-target.nix` |
+| `nixosModules.image-bake` | `modules/image-bake.nix` |
+| `nixosModules.lifeline` | `modules/lifeline.nix` |
+| `nixosModules.boot-hybrid` | An attribute set with `imports = [ nixboot.nixosModules.nixboot ./modules/boot-hybrid.nix ]` |
+| `lib` | An empty attribute set |
+| `checks.<system>.<name>` | The evaluation and VM checks described under [Checks and tests](#checks-and-tests) |
+| `formatter.<system>` | `nixfmt-rfc-style` from the pinned nixpkgs |
 
-People run NixOS on tiny cloud instances — the 256MB, 512MB, 1GB classes
-offered by free-tier and budget providers. Every tiny-VM operator hits the
-same walls: the Nix daemon OOMs during a rebuild, systemd units eat the RAM
-budget before the workload, naive deploys leave boxes unreachable, and
-centralized push deployments can't reach behind NAT/firewalls anyway.
+There are no `homeManagerModules`, `systemManagerModules` or package outputs.
 
-`nixvps` collects the hard-won answers as reusable NixOS modules. The
-receiver side only — configure a node to pull and trust; the producer side
-(binary cache, signing, CI/publishing) is intentionally yours to bring.
+## Options
 
-## The eight current modules
+### `nixvps.standard`
 
-- **`tiny-vm.nix`** — a conservative baseline profile for the ~1 vCPU / ~1 GB
-  RAM class: btrfs mount tuning, bounded journald, clamped `nix-daemon` (build
-  parallelism, cores), automatic GC, and capped boot-loader generation count.
-  Every setting uses `lib.mkDefault`, so overrides are painless.
-- **`standard.nix`** — the tier for sizeable VPS (roughly 4 GB RAM and up,
-  several vCPUs): bounded journald and weekly automatic GC, and deliberately no
-  `nix-daemon` clamping, so rebuilds use every core. Every setting is
-  `lib.mkDefault`.
-- **`nano.nix`** — an even tighter profile for the 256MB–512MB absolute floor:
-  serial builds only, aggressive journal and systemd limits, minimal units,
-  constant-memory monitoring. Designed for the edge of viability.
-- **`boot-hybrid.nix`** — one disk that boots under both BIOS and UEFI, which
-  is what providers with SeaBIOS panels need today and UEFI later. It invokes
-  nixboot with `loader.program = "limine"` (BIOS stage in a GPT BIOS boot
-  partition, removable-path EFI binary on the ESP, no NVRAM writes) and passes
-  it the disk, partition index, ESP mount point and generation count. GRUB is
-  never involved. The flake export composes nixboot for you; lanzaboote is an
-  optional nixboot backend that Limine hosts do not need, so nixvps has no
-  lanzaboote input.
-- **`deploy-target.nix`** — the guest's cache trust. Configures a node to trust a
-  signed binary cache (`substituters` + `trusted-public-keys`, with
-  `require-sigs` enforced). Nothing else: the deploy identity, the transfer
-  limits and every update trigger belong to nixdeploy.
-- **`image-bake.nix`** — the current generic repart image implementation. It bakes a
-  bootable disk image instead of install-on-first-boot.
-  Boot from a pre-built, signed image directly, skipping the build step entirely
-  on the target VM. The image carries Nix's own state as well as its store —
-  the store database and generation 1 of the `system` profile — so the booted
-  node can be deployed to incrementally, rolled back, and garbage-collected.
-- **`lifeline.nix`** — four independently toggleable "never lose a headless
-  tiny VM" mechanisms: `watchdog` (detect overlay/agent isolation and climb
-  a restart-then-reboot escalation ladder), `sshLifeline` (keep sshd itself
-  from becoming the failure — on by default), `console` (a serial "flight
-  recorder": error-and-worse journal output forwarded to a serial console),
-  and `heartbeat` (a dead-man's-switch ping to an external monitoring URL,
-  over normal public egress, never the overlay). Enable any subset.
+Baseline profile for a VPS with roughly 4 GB of RAM or more. When enabled it
+sets journald `SystemMaxUse`, `RuntimeMaxUse` and `Compress`, enables
+`nix.settings.auto-optimise-store`, and schedules weekly automatic garbage
+collection with `--delete-older-than`. It deliberately sets no `max-jobs` or
+`cores`.
 
-### Ownership boundary
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.standard.enable` | bool | `false` | Enable the standard-tier profile. |
+| `nixvps.standard.journalMaxUse` | string | `"1G"` | `SystemMaxUse=` for the persistent journal. |
+| `nixvps.standard.journalRuntimeMaxUse` | string | `"200M"` | `RuntimeMaxUse=` for the in-memory journal. |
+| `nixvps.standard.gcOlderThan` | string | `"14d"` | Age threshold passed to the weekly `--delete-older-than` GC. |
 
-`nixvps` owns facts and policy that are true because the machine is a
-constrained VPS guest: RAM-safe daemon settings, small-disk defaults,
-provider guest requirements and serial/lifeline behavior. It does not own:
+### `nixvps.tinyVm`
 
-- the bootloader, ESP, UKIs, boot generations or boot verification — those
-  belong to `nixboot`; the current direct ESP construction in
-  `image-bake.nix` is an implemented overlap awaiting migration;
-- build/update triggers, publication, signed desired targets, receiver
-  scheduling, substitution, activation, rollback, health outcomes,
-  rescue-artifact materialisation, image upload/registration or reimage —
-  those all belong to `nixdeploy`; and
-- concrete cache URLs and keys, host names, provider image identities,
-  health endpoints or resource ceilings — those are private consumer data.
+Baseline profile for the approximately 1 vCPU / 1 GB RAM class. When enabled
+it sets root mount options, journald size caps, `max-jobs` and `cores`,
+`auto-optimise-store`, a weekly GC, `boot.loader.systemd-boot.configurationLimit = 10`,
+and, unless disabled, `rm`/`cp`/`mv` aliases to their `-i` forms. All values
+are set with `lib.mkDefault`.
 
-The earlier `pull-update.nix` and the delivery parts of `deploy-target.nix`
-predated this separation and were removed on 2026-11-05.
-[BUILD-CONTRACT.md](BUILD-CONTRACT.md) is kept as the record of the contract
-they implemented; it is not the target design.
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.tinyVm.enable` | bool | `false` | Enable the tiny-VM profile. |
+| `nixvps.tinyVm.rootMountOptions` | list of string | `[ "compress=zstd" "noatime" "space_cache=v2" ]` | Mount options applied to `/`. |
+| `nixvps.tinyVm.journalMaxUse` | string | `"200M"` | `SystemMaxUse=` for the persistent journal. |
+| `nixvps.tinyVm.journalRuntimeMaxUse` | string | `"50M"` | `RuntimeMaxUse=` for the in-memory journal. |
+| `nixvps.tinyVm.nixMaxJobs` | positive integer | `1` | `nix.settings.max-jobs`. |
+| `nixvps.tinyVm.nixCores` | unsigned integer | `1` | `nix.settings.cores`, the cores offered to each build job. |
+| `nixvps.tinyVm.gcOlderThan` | string | `"30d"` | Age threshold passed to the weekly `--delete-older-than` GC. |
+| `nixvps.tinyVm.interactiveShellSafety` | bool | `true` | Install `rm -i`, `cp -i` and `mv -i` shell aliases. |
 
-**Memory-pressure tuning.** Deep `zram`/`zswap`/OOM-killer engineering belongs
-to the sibling [nixram](https://github.com/corbet-nix/nixram-corbet-ch)
-project. `nixvps` assumes that layer is already handled; it focuses on the
-system-shape and delivery problems.
+### `nixvps.nano`
 
-## Status
+Profile for the ~256 MB extreme low end. When enabled it disables
+documentation output (except man pages if opted in), `command-not-found` and
+`udisks2`; sets `nix.settings.max-jobs = 0` (substitute-only operation),
+`cores = 1`, and `keep-outputs`/`keep-derivations` to `false`; caps the
+nix-daemon service cgroup with `MemoryMax`; and sets
+`boot.loader.systemd-boot.configurationLimit = 3`.
 
-**Pre-alpha, modules real; ownership migration incomplete.** Seven modules exist and work:
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.nano.enable` | bool | `false` | Enable the nano survival profile. |
+| `nixvps.nano.enableManPages` | bool | `false` | Opt in to man pages while the rest of the documentation output stays disabled. |
+| `nixvps.nano.nixDaemonMemoryMax` | string | `"128M"` | `systemd.services.nix-daemon.serviceConfig.MemoryMax`. |
 
-- `nixosModules.standard` (`modules/standard.nix`)
-- `nixosModules.boot-hybrid` (`modules/boot-hybrid.nix`)
-- `nixosModules.tiny-vm` (`modules/tiny-vm.nix`)
-- `nixosModules.nano` (`modules/nano.nix`)
-- `nixosModules.deploy-target` (`modules/deploy-target.nix`)
-- `nixosModules.image-bake` (`modules/image-bake.nix`)
-- `nixosModules.lifeline` (`modules/lifeline.nix`)
+### `nixvps.deployTarget`
 
-All seven are functional, but the boot-image surface still
-reflect the repository's earlier, broader scope. `lifeline.nix` has
-evaluation coverage but has not been exercised on a real VM. The boundary
-above is the target; source removal and consumer migration have not happened
-merely because the documentation now names it.
+Configures binary-cache trust only. When enabled it appends `caches` to
+`nix.settings.substituters` and `trustedPublicKeys` to
+`nix.settings.trusted-public-keys`, and sets `nix.settings.require-sigs`.
+It creates no timers, SSH keys, staging directories or transfer limits.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.deployTarget.enable` | bool | `false` | Enable cache trust configuration. |
+| `nixvps.deployTarget.caches` | list of string | `[ ]` | Signed cache URLs appended to `substituters`. |
+| `nixvps.deployTarget.trustedPublicKeys` | list of string | `[ ]` | Signing public keys appended to `trusted-public-keys`. |
+| `nixvps.deployTarget.requireSigs` | bool | `true` | Whether the Nix daemon requires a valid signature on substituted paths. |
+
+### `nixvps.imageBake`
+
+Enables `image.repart` (imported from nixpkgs) and builds a GPT image with an
+ESP holding systemd-boot and a btrfs root partition. The root partition also
+receives Nix's store database and generation 1 of the `system` profile, and
+the module adds a `nixvps-store-registration` systemd unit that verifies the
+profile and the running system with `nix-store --check-validity` at boot.
+The module also sets `image.repart.enable`, `image.repart.name`,
+`image.repart.sectorSize`, `image.repart.compression` and
+`image.repart.partitions`; other `image.repart.*` options come from nixpkgs
+and are not documented here.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.imageBake.enable` | bool | `false` | Enable the repart image bake. |
+| `nixvps.imageBake.imageName` | string | `config.networking.hostName` | Base filename of the built image. |
+| `nixvps.imageBake.format` | enum: `"raw"`, `"raw.zst"` | `"raw"` | Build the image uncompressed or zstd-compressed. |
+| `nixvps.imageBake.compressionAlgorithm` | enum: `"zstd"`, `"xz"`, `"zstd-seekable"` | `"zstd"` | Algorithm used when `format = "raw.zst"`. |
+| `nixvps.imageBake.sectorSize` | positive integer | `512` | Sector size of the produced image, in bytes. |
+| `nixvps.imageBake.imageSize` | null or string (repart size: bytes with an optional K/M/G/T suffix, or `"auto"`) | `null` | Fixed total image size; `null` leaves repart's own `"auto"` sizing. |
+| `nixvps.imageBake.espSize` | string | `"512M"` | Fixed minimum and maximum ESP size. |
+| `nixvps.imageBake.rootSize` | string | `"2G"` | Minimum root-partition size at bake time. |
+
+### `nixvps.boot.hybrid`
+
+Configures nixboot for Limine hybrid BIOS and UEFI boot. When enabled it sets
+`nixboot.enable`, `nixboot.loader.program = "limine"`,
+`nixboot.loader.efiVariables = "removable"`, the BIOS device and partition
+index, `nixboot.loader.fileChecksums`, the ESP mount point, the generation
+count, and `boot.loader.efi.efiSysMountPoint`. It does not partition a disk.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.boot.hybrid.enable` | bool | `false` | Enable Limine hybrid BIOS/UEFI boot through nixboot. |
+| `nixvps.boot.hybrid.disk` | string | `"/dev/sda"` | Whole disk that receives Limine's BIOS stage 1. |
+| `nixvps.boot.hybrid.biosPartitionIndex` | positive integer | `1` | 1-based GPT index of the BIOS boot partition (type EF02). |
+| `nixvps.boot.hybrid.espMountPoint` | string | `"/boot"` | Mount point of the FAT ESP. |
+| `nixvps.boot.hybrid.generations` | positive integer | `10` | Number of generations kept bootable in the Limine menu. |
+| `nixvps.boot.hybrid.fileChecksums` | null or enum: `"off"`, `"warn"`, `"enforce"` | `"enforce"` | Limine's BLAKE2b file-checksum policy; `null` leaves nixboot's default. |
+
+### `nixvps.lifeline.watchdog`
+
+A oneshot service, started five minutes after boot and every five minutes
+thereafter, that probes overlay connectivity, records isolation state in
+`/var/lib/nixvps-lifeline`, and escalates: it restarts `agentUnit` for the
+first two attempts, restarts `systemd-networkd` after that, and, when
+`allowSelfReboot` is set, reboots once `rebootAfterHours` of continuous
+isolation has elapsed. An assertion requires at least one of `probeTargets`
+or `managementCheck` when the watchdog is enabled.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.lifeline.watchdog.enable` | bool | `false` | Enable the connectivity watchdog. |
+| `nixvps.lifeline.watchdog.iface` | string | no default (required when enabled) | Overlay interface used for `ping -I`. |
+| `nixvps.lifeline.watchdog.probeTargets` | list of string | `[ ]` | Addresses pinged through `iface`; all must fail, together with `managementCheck` if set, to declare isolation. |
+| `nixvps.lifeline.watchdog.managementCheck` | null or string | `null` | Optional shell command that exits 0 when the overlay control plane considers the node reachable. |
+| `nixvps.lifeline.watchdog.hostHealthCheck` | null or string | `null` | Optional non-overlay health command that suppresses tiers 2 and 3 after two tier-1 attempts. |
+| `nixvps.lifeline.watchdog.checkTimeoutSeconds` | positive integer | `10` | Timeout applied separately to `managementCheck` and `hostHealthCheck`. |
+| `nixvps.lifeline.watchdog.agentUnit` | string | no default (required when enabled) | systemd unit restarted at tier 1. |
+| `nixvps.lifeline.watchdog.graceMinutes` | unsigned integer | `15` | Minutes of continuous isolation tolerated before any action. |
+| `nixvps.lifeline.watchdog.allowSelfReboot` | bool | `false` | Allow tier 3 (`systemctl reboot`). |
+| `nixvps.lifeline.watchdog.rebootAfterHours` | positive integer | `6` | Continuous isolation duration after which tier 3 may fire. |
+
+### `nixvps.lifeline.sshLifeline`
+
+Enabled by default. When enabled it sets `services.openssh.enable` with
+`lib.mkDefault`, sets `ClientAliveInterval` and `ClientAliveCountMax`, and
+installs a diagnostic oneshot unit that logs whether IPv4 and IPv6 listeners
+on port 22 were seen. That unit never fails the boot.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.lifeline.sshLifeline.enable` | bool | `true` | Enable the sshd settings and boot-time listener diagnostic. |
+| `nixvps.lifeline.sshLifeline.clientAliveInterval` | positive integer | `60` | `ClientAliveInterval` in seconds. |
+| `nixvps.lifeline.sshLifeline.clientAliveCountMax` | positive integer | `5` | `ClientAliveCountMax`. |
+
+### `nixvps.lifeline.console`
+
+A serial "flight recorder". When enabled it adds a `console=<device>,<baud>n8`
+kernel parameter and journald settings that forward entries at
+`maxLevelConsole` and worse to the console, with a rate limit. Setting any of
+`systemMaxUse`, `systemMaxFileSize`, `runtimeMaxUse` or `maxRetentionSec`
+makes the module's `services.journald.settings.Journal` definition
+`lib.mkForce` instead of `lib.mkDefault`.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.lifeline.console.enable` | bool | `false` | Enable serial console forwarding and the console getty. |
+| `nixvps.lifeline.console.device` | string | `"ttyS0"` | Serial device for the kernel console and getty. |
+| `nixvps.lifeline.console.baud` | positive integer | `115200` | Baud rate for the kernel console and getty. |
+| `nixvps.lifeline.console.maxLevelConsole` | enum: `emerg`, `alert`, `crit`, `err`, `warning`, `notice`, `info`, `debug` | `"err"` | Lowest severity forwarded to the console. |
+| `nixvps.lifeline.console.rateLimitIntervalSec` | string | `"30s"` | `RateLimitIntervalSec` in journald.conf. |
+| `nixvps.lifeline.console.rateLimitBurst` | positive integer | `100` | `RateLimitBurst` in journald.conf. |
+| `nixvps.lifeline.console.serialAutologin` | bool | `false` | Run an unauthenticated root getty autologin on the serial device. |
+| `nixvps.lifeline.console.systemMaxUse` | null or string | `null` | `SystemMaxUse=` cap for the journal. |
+| `nixvps.lifeline.console.systemMaxFileSize` | null or string | `null` | `SystemMaxFileSize=` cap for individual journal files. |
+| `nixvps.lifeline.console.runtimeMaxUse` | null or string | `null` | `RuntimeMaxUse=` cap for the volatile journal. |
+| `nixvps.lifeline.console.maxRetentionSec` | null or string | `null` | `MaxRetentionSec=` time-based journal retention. |
+
+### `nixvps.lifeline.heartbeat`
+
+A oneshot service, started two minutes after boot and then every
+`intervalMinutes`, that sends a `curl` request to `url`. A failed request is
+logged with `logger`; the module takes no other action.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.lifeline.heartbeat.enable` | bool | `false` | Enable the heartbeat timer. |
+| `nixvps.lifeline.heartbeat.url` | string | no default (required when enabled) | Dead-man's-switch URL to request. |
+| `nixvps.lifeline.heartbeat.intervalMinutes` | positive integer | `5` | Minutes between pings. |
+| `nixvps.lifeline.heartbeat.timeoutSeconds` | positive integer | `10` | `curl --max-time` value. |
+| `nixvps.lifeline.heartbeat.bindInterface` | null or string | `null` | Optional interface for `curl --interface`. |
 
 ## Usage
 
-The modules work independently or together. Start with the base profile
-(`standard` for 4 GB and up, `tiny-vm` for 1GB, `nano` for 256MB–512MB), add
-`boot-hybrid` where the provider's firmware may be BIOS or UEFI, then layer
-`deploy-target` for cache trust, optionally `image-bake` for boot-from-prebuilt, and
-`lifeline` for the four independently toggleable "never lose this box"
-mechanisms.
-
-### standard: Baseline for 4 GB and larger
-
-A box with room to spare needs bounds, not clamps: the journal and old
-generations are capped so they cannot grow forever, and the nix-daemon keeps
-nix's own `auto` parallelism. All values are `lib.mkDefault`.
+The modules are independent. Import only the ones a host needs and set the
+corresponding `enable` option.
 
 ```nix
 {
-  imports = [ nixvps.nixosModules.standard ];
-  nixvps.standard.enable = true;
-  # nixvps.standard.journalMaxUse = "1G";
-  # nixvps.standard.journalRuntimeMaxUse = "200M";
-  # nixvps.standard.gcOlderThan = "14d";
-}
-```
-
-### boot-hybrid: BIOS and UEFI from one disk, through nixboot
-
-The disk layout is yours (nixvps never partitions): a GPT disk with a ~1 MiB
-BIOS boot partition (type EF02) and a FAT ESP mounted at `/boot`. This module
-only tells nixboot which disk and partition to use; nixboot owns the loader.
-
-```nix
-{
-  imports = [ nixvps.nixosModules.boot-hybrid ];
-  nixvps.boot.hybrid = {
-    enable = true;
-    # disk = "/dev/sda";          # whole disk that gets Limine's BIOS stage 1
-    # biosPartitionIndex = 1;     # 1-based GPT index of the BIOS boot partition
-    # espMountPoint = "/boot";    # where the ESP is mounted
-    # generations = 10;           # generations kept in the boot menu
-    # fileChecksums = "enforce";  # "off" | "warn" | "enforce" | null; Limine file hash check
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixvps.url = "git+https://git.corbet.ch/corbet-nix/nixvps-corbet-ch.git?allRefs=1";
   };
-}
-```
-
-This sets `nixboot.loader.program = "limine"` and
-`nixboot.loader.efiVariables = "removable"`, so under UEFI the firmware finds
-`\EFI\BOOT\BOOTX64.EFI` without any NVRAM entry. A consumer that composes
-nixboot itself should point nixvps' input at its own
-(`inputs.nixvps.inputs.nixboot.follows = "nixboot"`), so the module is
-imported once.
-
-Limine also verifies a BLAKE2b hash of every file it loads and, by default
-(`fileChecksums = "enforce"`), refuses to boot one that no longer matches. That
-catches a corrupted ESP, not a tampered one (see nixboot's CONTRACT.md, B18);
-set `fileChecksums = "warn"` where a dead box is worse than a warning.
-
-### tiny-vm: Conservative baseline for 1GB RAM
-
-A RAM-constrained box needs careful defaults: the btrfs root tuned for
-small disks, journald capped to avoid filling a tiny partition, and the
-nix daemon set to build serially (1 job, 1 core per job) so the builder
-doesn't OOM the workload. Every setting uses `lib.mkDefault`, so you can
-override anything without fighting the module.
-
-```nix
-{
-  inputs.nixvps.url = "github:<you>/nixvps";
 
   outputs = { self, nixpkgs, nixvps }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
+    nixosConfigurations.host-a = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
       modules = [
         nixvps.nixosModules.tiny-vm
-        {
-          nixvps.tinyVm.enable = true;
-
-          # All of these are optional; shown here are the defaults:
-          # nixvps.tinyVm.rootMountOptions = [ "compress=zstd" "noatime" "space_cache=v2" ];
-          # nixvps.tinyVm.journalMaxUse = "200M";      # persistent journal size cap
-          # nixvps.tinyVm.journalRuntimeMaxUse = "50M"; # in-memory journal size cap
-          # nixvps.tinyVm.nixMaxJobs = 1;               # parallel derivations to build
-          # nixvps.tinyVm.nixCores = 1;                 # cores per derivation
-          # nixvps.tinyVm.gcOlderThan = "30d";          # automatic gc age threshold
-          # nixvps.tinyVm.interactiveShellSafety = true; # rm/cp/mv -> -i aliases
-        }
-      ];
-    };
-  };
-}
-```
-
-### nano: Absolute 256MB–512MB floor
-
-For the tightest fit (256MB–512MB RAM, minimal storage), use `nano` instead of
-`tiny-vm`. It sacrifices some flexibility for raw resource minimalism: always
-serial builds, tighter journal limits, and simpler systemd configuration.
-
-```nix
-{
-  inputs.nixvps.url = "github:<you>/nixvps";
-
-  outputs = { self, nixpkgs, nixvps }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        nixvps.nixosModules.nano
-        {
-          nixvps.nano.enable = true;
-
-          # All optional; shown here are the defaults:
-          # nixvps.nano.rootMountOptions = [ "compress=zstd" "noatime" ];
-          # nixvps.nano.journalMaxUse = "100M";      # persistent journal cap
-          # nixvps.nano.journalRuntimeMaxUse = "20M"; # in-memory journal cap
-          # nixvps.nano.gcOlderThan = "7d";           # aggressive GC
-        }
-      ];
-    };
-  };
-}
-```
-
-### deploy-target: Trust a signed cache
-
-A node running a deploy-target trusts a signed binary cache (`substituters` +
-`trusted-public-keys`) with `require-sigs` enforced, so unsigned or
-wrongly-signed closures are never accepted.
-
-This module performs *no* deploy logic itself: no timers, no polling, no
-health checks, no SSH deploy key and no transfer limits. Delivery, including
-the receiver's substitution clamp and its in-place ceiling, is nixdeploy's.
-
-```nix
-{
-  inputs.nixvps.url = "github:<you>/nixvps";
-
-  outputs = { self, nixpkgs, nixvps }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
         nixvps.nixosModules.deploy-target
         {
+          networking.hostName = "host-a";
+          system.stateVersion = "25.05";
+
+          nixvps.tinyVm.enable = true;
           nixvps.deployTarget = {
             enable = true;
-
-            # Signed binary cache URL(s) to substitute from.
-            # Added to nix.settings.substituters (does not replace nixpkgs' defaults).
-            # (default: [] / empty)
-            caches = [ "https://cache.example.com" ];
-
-            # Public signing key(s) of the cache(s) above.
-            # Required for anything from `caches` to actually be substituted,
-            # since `require-sigs` is on by default.
-            # Format: "cache-hostname-N:base64-encoded-public-key="
-            # (default: [] / empty)
-            trustedPublicKeys = [ "cache.example.com-1:base64-encoded-key=" ];
-
-            # Whether the nix daemon requires a valid signature before accepting
-            # any substituted path. Leave on unless you specifically trust unsigned
-            # closures.
-            # (default: true)
-            requireSigs = true;
+            caches = [ "https://cache.example.org" ];
+            trustedPublicKeys = [
+              "cache.example.org-1:base64-encoded-key="
+            ];
           };
         }
       ];
@@ -287,204 +252,130 @@ the receiver's substitution clamp and its in-place ceiling, is nixdeploy's.
 }
 ```
 
-### image-bake: Boot from prebuilt image instead of install-on-first-boot
+### Boot
 
-Skip the build step on the target. Instead, bake a raw bootable disk image and
-boot the VM from that image directly. The current module constructs the ESP
-and root image; it does not upload, register, sign, select, or verify a
-provider image. Those are delivery responsibilities, and the target ownership
-for the boot artifact itself is nixboot.
+`nixvps.nixosModules.boot-hybrid` already imports nixboot's module. A
+consumer that also composes nixboot directly should make this flake's input
+follow its own, so the module file is imported once:
 
 ```nix
 {
-  inputs.nixvps.url = "github:<you>/nixvps";
-
-  outputs = { self, nixpkgs, nixvps }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        nixvps.nixosModules.image-bake
-        {
-          nixvps.imageBake = {
-            enable = true;
-
-            # Optional: "raw" (default) or "raw.zst" when the upload path is
-            # the bottleneck. Both are raw disk images; the second is only
-            # transport-compressed.
-            format = "raw.zst";
-
-            # Optional: pin the whole image size instead of letting
-            # systemd-repart size it to its partitions. Needed when the image
-            # is dd'd byte-for-byte onto a disk of a known size.
-            # imageSize = "10G";
-
-            # Optional floors: ESP size (default "512M") and the root
-            # partition's minimum size (default "2G"). The root filesystem
-            # grows to fill the real disk on first boot regardless.
-            # espSize = "512M";
-            # rootSize = "1G";
-          };
-        }
-      ];
-    };
-  };
+  inputs.nixvps.inputs.nixboot.follows = "nixboot";
 }
 ```
 
-**What the image contains besides the closure.** `systemd-repart` copies store
-paths in as plain files and knows nothing about Nix. An image built that way
-boots fine and is then permanently undeployable: with no store database, the
-node's answer to "what do you already have" is *nothing*, so every incremental
-deploy measures as the whole closure; `--rollback` has no previous generation
-to return to; and `nix-collect-garbage` classes the running system as garbage.
-So this module also bakes in, at build time:
-
-- `/nix/var/nix/db` — the store database, written by `nix-store --load-db` from
-  the same closure the partition carries, with `registrationTime` flattened to
-  `SOURCE_DATE_EPOCH` so two bakes of one closure stay byte-identical;
-- `/nix/var/nix/profiles/system` — generation 1, in the shape `nix-env --set`
-  leaves behind, so generations and rollback work from the first boot and the
-  closure is a GC root.
-
-It is built into the image rather than registered by a first-boot unit (which
-is what upstream's ISO and netboot images have to do, their store being on
-read-only media). A writable root filesystem assembled offline can simply
-*contain* the database, so the image is correct before it is ever uploaded, or
-it fails to build. A `nixvps-store-registration.service` proves the invariant on
-every boot and fails loudly if it does not hold; it never repairs it, because a
-self-repairing node would let a broken image keep shipping.
-
-### lifeline: never lose a headless tiny VM
-
-Four independently toggleable mechanisms under `nixvps.lifeline.*`. Enable
-any subset — none of them depend on each other.
+A host using it configures a GPT disk with a BIOS boot partition (type EF02)
+and a FAT ESP; the module never partitions the disk.
 
 ```nix
 {
-  inputs.nixvps.url = "github:<you>/nixvps";
+  nixvps.boot.hybrid = {
+    enable = true;
+    disk = "/dev/sda";
+    biosPartitionIndex = 1;
+    espMountPoint = "/boot";
+    generations = 10;
+    fileChecksums = "enforce";
+  };
+}
+```
 
-  outputs = { self, nixpkgs, nixvps }: {
-    nixosConfigurations.myhost = nixpkgs.lib.nixosSystem {
-      modules = [
-        nixvps.nixosModules.lifeline
-        {
-          # ─── watchdog: detect overlay/agent isolation, escalate to recover ─
-          nixvps.lifeline.watchdog = {
-            enable = true;
+### Image
 
-            # REQUIRED: the overlay/mesh interface to probe through.
-            iface = "wt0";
+With `nixvps.imageBake.enable = true;`, the documented build target is:
 
-            # At least one of probeTargets / managementCheck is REQUIRED
-            # (an assertion enforces this) — otherwise there is no signal
-            # to tell real isolation from nothing configured to check.
-            probeTargets = [ "100.64.0.1" ];
-            # managementCheck = "curl -fsS http://127.0.0.1:8080/status | grep -q connected";
+```sh
+nix build .#nixosConfigurations.host-a.config.system.build.image
+```
 
-            # Optional circuit breaker for broad recovery actions. After two
-            # tier-1 agent restarts, a successful NON-overlay workload check
-            # suppresses networkd restarts and reboot while the overlay's own
-            # control plane is unavailable. Leave null for the original ladder.
-            # hostHealthCheck = "curl -fsS --max-time 10 https://my-public-service.example/health";
+### Lifeline
 
-            # Both custom checks are also bounded by the module itself.
-            # (default: 10 seconds per check)
-            checkTimeoutSeconds = 10;
+All four mechanisms can be enabled together; the watchdog assertion requires
+either `probeTargets` or `managementCheck`.
 
-            # REQUIRED: the overlay/mesh agent's systemd unit, restarted at
-            # tier 1 (e.g. netbird.service, tailscaled.service, wg-quick@wt0.service).
-            agentUnit = "netbird.service";
+```nix
+{
+  nixvps.lifeline = {
+    watchdog = {
+      enable = true;
+      iface = "wt0";
+      probeTargets = [ "192.0.2.10" ];
+      agentUnit = "netbird.service";
+    };
 
-            # Tolerate this much continuous isolation before tier 1 fires at
-            # all. (default: 15)
-            graceMinutes = 15;
+    # sshLifeline is enabled by default once the module is imported.
+    sshLifeline.enable = true;
 
-            # Tier 3 (systemctl reboot) is off unless you opt in.
-            # (default: false)
-            allowSelfReboot = false;
+    console = {
+      enable = true;
+      device = "ttyS0";
+      baud = 115200;
+    };
 
-            # If allowSelfReboot is true, tier 3 fires after this many hours
-            # of CONTINUOUS isolation, regardless of tier 1/2 attempts already
-            # made. (default: 6)
-            rebootAfterHours = 6;
-          };
-
-          # ─── sshLifeline: keep sshd itself from becoming the failure ──────
-          # ON by default just from importing this module. Set enable = false
-          # if you manage sshd entirely yourself.
-          nixvps.lifeline.sshLifeline = {
-            enable = true;
-            clientAliveInterval = 60; # default
-            clientAliveCountMax = 5; # default
-          };
-
-          # ─── console: serial flight recorder ───────────────────────────────
-          nixvps.lifeline.console = {
-            enable = true;
-            device = "ttyS0"; # default; match your provider's serial console
-            baud = 115200; # default
-            maxLevelConsole = "err"; # default — only err-and-worse reaches serial
-            # UNAUTHENTICATED root getty on the serial device. Read the
-            # option description before enabling — trades authentication for
-            # guaranteed recoverability. (default: false)
-            serialAutologin = false;
-          };
-
-          # ─── heartbeat: external dead-man's-switch ping ────────────────────
-          nixvps.lifeline.heartbeat = {
-            enable = true;
-
-            # REQUIRED: your monitoring provider's push/dead-man's-switch URL.
-            url = "https://hc-ping.com/00000000-0000-0000-0000-000000000000";
-
-            intervalMinutes = 5; # default
-            timeoutSeconds = 10; # default
-            # Never defaults to watchdog.iface — see the option description.
-            # bindInterface = "eth0";
-          };
-        }
-      ];
+    heartbeat = {
+      enable = true;
+      url = "https://monitor.example.org/ping/00000000-0000-0000-0000-000000000000";
     };
   };
 }
 ```
 
-## Full example
+Further examples are in
+[`examples/configuration.nix`](examples/configuration.nix) (tiny-vm and
+deploy-target) and [`examples/lifeline.nix`](examples/lifeline.nix) (all four
+lifeline mechanisms).
 
-See [`examples/configuration.nix`](examples/configuration.nix) for a minimal
-flake that enables `tiny-vm` and `deploy-target` together
-on a single host, and [`examples/lifeline.nix`](examples/lifeline.nix) for
-all four `nixvps.lifeline.*` mechanisms together.
+## Integration with sibling repositories
 
-## Roadmap
+`flake.nix` declares two inputs:
 
-Modules built and working:
+| Input | Source | Notes |
+| --- | --- | --- |
+| `nixpkgs` | `github:NixOS/nixpkgs/nixos-unstable` | Used for the module set, checks and formatter. |
+| `nixboot` | A git repository | `inputs.nixpkgs.follows = "nixpkgs"`. Its module is imported by the `nixosModules.boot-hybrid` output and configured by `nixvps.boot.hybrid`. |
 
-- [x] 4 GB-and-up standard profile — `modules/standard.nix`
-- [x] Hybrid BIOS + UEFI boot through nixboot (Limine) — `modules/boot-hybrid.nix`
-- [x] 1GB-RAM base profile — `modules/tiny-vm.nix`
-- [x] 256MB–512MB floor profile — `modules/nano.nix`
-- [x] Deploy-target (trusted signed cache) — `modules/deploy-target.nix`
-- ~~Pull-based self-update (`modules/pull-update.nix`)~~ — removed 2026-11-05; delivery is nixdeploy's
-- [x] Image-bake (boot from prebuilt) — `modules/image-bake.nix`
-- [x] Lifeline (watchdog + sshLifeline + console + heartbeat) — `modules/lifeline.nix`
+A scan of the sibling `nix*` repositories' `flake.nix` files found no
+repository that lists nixvps as a flake input. nixdeploy is named in the
+module comments as the owner of delivery but is not a flake input here.
 
-Future work:
+Memory-pressure tuning is out of scope: `modules/nano.nix` refers to
+[nixram](https://git.corbet.ch/corbet-nix/nixram-corbet-ch) as the project that
+owns zram, zswap and OOM policy, and expects `services.nixram.mode = "zram"`
+to be set by the consuming configuration.
 
-- [ ] Example minimal configuration wiring all eight together
-- [ ] Full documentation and quickstart guide
-- [ ] Tested image-build outputs for common cloud providers
+## Checks and tests
 
-## Related projects
+`checks.<system>` is generated for `x86_64-linux` and `aarch64-linux`, with
+the VM test added only for `x86_64-linux`.
 
-`nixvps` is one of several independent, narrowly-scoped NixOS/Nix projects.
-[nixram](https://github.com/corbet-nix/nixram-corbet-ch) handles
-memory-pressure tuning (zram, zswap, OOM); **nixarch** does the same
-"declarative machines" idea for the Arch/AUR family;
-[nixremote](https://github.com/corbet-nix/nixremote-corbet-ch) forwards
-native Wayland app windows cross-machine;
-[nixsh](https://github.com/corbet-nix/nixsh-corbet-ch) is the
-safe-adoption pattern for declarative shell config, across fish, bash and zsh. Use them together
-or separately.
+| Check | Systems | What it verifies |
+| --- | --- | --- |
+| `checks.<system>.image-bake-module-eval` | both | Evaluates a NixOS system with `nixvps.imageBake.enable`, asserts `config.system.build.image` is a derivation, and forces its `drvPath`. It does not build an image. |
+| `checks.<system>.boot-hybrid-module-eval` | both | Evaluates the boot-hybrid and standard modules and asserts that Limine is enabled with BIOS and UEFI support on `/dev/sda` partition 1, installs as removable EFI, keeps 10 generations, validates checksums and panics on mismatch; also asserts GRUB is off, `max-jobs = "auto"` and automatic GC is on. |
+| `checks.<system>.lifeline-host-health` | both | Evaluates the lifeline module with `hostHealthCheck` set and greps the generated watchdog script for the health command, the broad-escalation suppression branch and the timeout wrapper. |
+| `checks.<system>.lifeline-host-health-vm` | `x86_64-linux` only | A `runNixOSTest` VM test that runs the watchdog four times, asserts two tier-1 agent restarts, asserts that a passing host health check suppresses tier 2 and prevents tier 3, then removes the health file and asserts that tier 2 fires. |
+
+The repository's checks are run through the ccid job runner declared in
+`.ci/ccid.toml`:
+
+- the `verify` job selects the `native` and `list` checks and runs on push
+  to `main`, on pull requests, and on manual dispatch (`ci.yml`);
+- the `heavy` job selects the `all-systems` checks and runs only on manual
+  dispatch (`heavy.yml`);
+- both jobs run `bash .ci/run-cached.sh`, which validates the ccid render,
+  prints the nix/moon/proto versions, runs `nix flake metadata
+  --no-update-lock-file`, and then runs `ccid cached --check <name>` for each
+  selected check, requiring a non-empty `.ccid/results/<name>.jsonl`.
+
+The script accepts the selections `native,eval,list`, `native,list` and
+`all-systems`.
+
+## History
+
+[`BUILD-CONTRACT.md`](BUILD-CONTRACT.md) is a historical record of the
+producer-to-node delivery contract implemented by the removed
+`pull-update.nix` and the delivery half of `deploy-target.nix`. It is not an
+interface of the current code.
 
 ## Licence
 
