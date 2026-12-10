@@ -284,7 +284,7 @@ in
       probeTargets = lib.mkOption {
         type = lib.types.listOf lib.types.str;
         default = [ ];
-        example = [ "100.64.0.1" ];
+        example = [ "192.0.2.1" ];
         description = ''
           IP addresses (not hostnames — DNS may itself be part of what's
           broken while isolated) reachable across `iface`, pinged as a

@@ -40,8 +40,8 @@
               # (enforced by an assertion) — otherwise the watchdog has no
               # signal and would escalate on every tick.
               probeTargets = [
-                "100.64.0.1"
-                "100.64.0.2"
+                "192.0.2.1"
+                "192.0.2.2"
               ];
 
               # Optional: exits 0 when your overlay agent's own control plane

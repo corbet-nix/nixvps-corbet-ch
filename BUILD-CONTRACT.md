@@ -2,7 +2,7 @@
 
 **Historical record.** This document describes the delivery contract that
 `pull-update.nix` and the delivery half of `deploy-target.nix` implemented
-until 2026-11-05, when both were removed (no consumer was left; delivery is
+until both were removed (no consumer was left; delivery is
 nixdeploy's). `deploy-target.nix` keeps only the cache trust described in its
 own header. Nothing below is an interface of the current repository, and it
 is not the target ownership boundary for the wider nix* family.

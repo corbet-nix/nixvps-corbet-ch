@@ -17,7 +17,7 @@ let
           watchdog = {
             enable = true;
             iface = "wt0";
-            probeTargets = [ "100.64.0.1" ];
+            probeTargets = [ "192.0.2.1" ];
             agentUnit = "netbird.service";
             hostHealthCheck = healthCommand;
           };

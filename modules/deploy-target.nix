@@ -8,7 +8,7 @@
 # `trustedPublicKeys`; an unsigned or wrongly-signed path is refused even if
 # the cache offering it is reachable.
 #
-# What it no longer does (removed 2026-11-05, when no consumer was left): the
+# What it no longer does (removed when no consumer was left): the
 # inbound deploy identity (`deployAuthorizedKeys`), the staging directory
 # (`stagingDir`), the substitution clamp (`httpConnections`,
 # `downloadBufferSize`) and the in-place delivery ceiling

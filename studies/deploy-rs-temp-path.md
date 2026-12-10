@@ -1,6 +1,6 @@
 # deploy-rs `magicRollback` cannot bootstrap a custom `tempPath`
 
-> **Note (2026-11-05):** `nixvps.deployTarget.stagingDir` was removed with the rest of deploy-target's delivery half; a receiver's staging directory is nixdeploy's. The study is kept as the record of its reasoning.
+> **Note:** `nixvps.deployTarget.stagingDir` was removed with the rest of deploy-target's delivery half; a receiver's staging directory is nixdeploy's. The study is kept as the record of its reasoning.
 
 **Finding:** with `magicRollback = true` and a `tempPath` outside `/tmp`, the FIRST deploy to a node
 fails unless that directory already exists. deploy-rs creates it — but strictly after the step that
@@ -35,7 +35,7 @@ tmpfs `/tmp` throws it away.
 behind. So the failure happens once, someone `mkdir`s it by hand or retries after a non-magic
 deploy, and it never recurs on that host — while every NEW host has it waiting.
 
-**Hit in production**, 2026-08-04, on a public host: the deploy failed, the operator created
+**Hit in production**, on a public host: the deploy failed, the operator created
 `/var/lib/deploy-rs` by hand, and the next attempt worked. The hand-created directory is also the
 reason it looked fixed rather than latent.
 

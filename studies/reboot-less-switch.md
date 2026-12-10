@@ -1,6 +1,6 @@
 # Reboot-less switching for tiny VMs
 
-> **Note (2026-11-05):** the `pull-update` module this study describes was removed; delivery is nixdeploy's. The study is kept as the record of its reasoning.
+> **Note:** the `pull-update` module this study describes was removed; delivery is nixdeploy's. The study is kept as the record of its reasoning.
 
 ## The problem
 

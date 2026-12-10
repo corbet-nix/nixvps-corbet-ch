@@ -12,7 +12,7 @@ The split of responsibilities is stated in the module headers:
 loader policy. Delivery logic (update triggers, signed targets, receivers,
 activation, rollback, image upload) is not part of this repository; the
 source comments record that `pull-update.nix` and the delivery half of
-`deploy-target.nix` were removed on 2026-11-05, and that delivery belongs to
+`deploy-target.nix` were removed, and that delivery belongs to
 nixdeploy. `modules/deploy-target.nix` now only configures binary-cache
 trust. `modules/image-bake.nix` still constructs the ESP and systemd-boot
 itself; its header describes this as an implemented overlap awaiting
