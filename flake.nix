@@ -57,6 +57,9 @@
         # Baseline for sizeable VPS (>= 4 GB): bounded journal, automatic GC, no nix-daemon clamping.
         # Enable via `nixvps.standard.enable = true;`.
         standard = ./modules/standard.nix;
+        # Parameterized cnwd node self-recovery watchdog (caller supplies binary package and deployment config).
+        # Enable via `nixvps.cnwd.enable = true;`. See modules/cnwd.nix.
+        cnwd = ./modules/cnwd.nix;
       };
 
       lib = { };
@@ -64,6 +67,10 @@
       checks = forAllSystems (
         system:
         {
+          cnwd-module-eval = import ./checks/cnwd-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
           image-bake-module-eval = import ./checks/image-bake-module-eval.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
