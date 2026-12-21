@@ -14,9 +14,9 @@ activation, rollback, image upload) is not part of this repository; the
 source comments record that `pull-update.nix` and the delivery half of
 `deploy-target.nix` were removed, and that delivery belongs to
 nixdeploy. `modules/deploy-target.nix` now only configures binary-cache
-trust. `modules/image-bake.nix` still constructs the ESP and systemd-boot
-itself; its header describes this as an implemented overlap awaiting
-migration to nixboot.
+trust. `modules/image-bake.nix` composes nixboot's image artifact (which
+owns the ESP, systemd-boot entry, Nix-state derivation and
+store-registration unit) and only supplies the provider-guest disk geometry.
 
 ## Flake outputs
 
@@ -28,7 +28,7 @@ migration to nixboot.
 | `nixosModules.standard` | `modules/standard.nix` |
 | `nixosModules.nano` | `modules/nano.nix` |
 | `nixosModules.deploy-target` | `modules/deploy-target.nix` |
-| `nixosModules.image-bake` | `modules/image-bake.nix` |
+| `nixosModules.image-bake` | An attribute set with `imports = [ nixboot.nixosModules.nixboot ./modules/image-bake.nix ]` |
 | `nixosModules.lifeline` | `modules/lifeline.nix` |
 | `nixosModules.boot-hybrid` | An attribute set with `imports = [ nixboot.nixosModules.nixboot ./modules/boot-hybrid.nix ]` |
 | `lib` | An empty attribute set |
@@ -104,8 +104,9 @@ It creates no timers, SSH keys, staging directories or transfer limits.
 
 ### `nixvps.imageBake`
 
-Enables `image.repart` (imported from nixpkgs) and builds a GPT image with an
-ESP holding systemd-boot and a btrfs root partition. The root partition also
+Composes nixboot's image artifact and enables `image.repart` (imported by
+nixboot from nixpkgs) to build a GPT image with an ESP holding systemd-boot
+and a btrfs root partition. The root partition also
 receives Nix's store database and generation 1 of the `system` profile, and
 the module adds a `nixvps-store-registration` systemd unit that verifies the
 profile and the running system with `nix-store --check-validity` at boot.

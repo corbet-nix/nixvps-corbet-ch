@@ -31,12 +31,17 @@
         deploy-target = ./modules/deploy-target.nix;
         nano = ./modules/nano.nix;
         # Generic systemd-repart cloud image bake (ESP + systemd-boot + btrfs
-        # root, parameterized). See modules/image-bake.nix for the honest
-        # scope note: this is a starting point, not a turnkey per-provider
-        # image. Enable via `nixvps.imageBake.enable = true;`, then build the
-        # image itself with:
+        # root, parameterized), composing nixboot's image artifact. See
+        # modules/image-bake.nix for the honest scope note: this is a starting
+        # point, not a turnkey per-provider image. Enable via
+        # `nixvps.imageBake.enable = true;`, then build the image itself with:
         #   nix build .#nixosConfigurations.<name>.config.system.build.image
-        image-bake = ./modules/image-bake.nix;
+        image-bake = {
+          imports = [
+            nixboot.nixosModules.nixboot
+            ./modules/image-bake.nix
+          ];
+        };
         # Four independently toggleable "never lose a headless tiny VM"
         # mechanisms (connectivity watchdog, sshd lifeline, serial console
         # flight recorder, external heartbeat). See modules/lifeline.nix.
@@ -78,6 +83,7 @@
           image-bake-module-eval = import ./checks/image-bake-module-eval.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
+            modules = [ self.nixosModules.image-bake ];
           };
           boot-hybrid-module-eval = import ./checks/boot-hybrid-module-eval.nix {
             pkgs = nixpkgs.legacyPackages.${system};
