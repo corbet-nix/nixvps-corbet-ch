@@ -67,6 +67,10 @@
       checks = forAllSystems (
         system:
         {
+          profiles-module-eval = import ./checks/profiles-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
           cnwd-module-eval = import ./checks/cnwd-module-eval.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
