@@ -4,7 +4,8 @@ NixOS modules for cloud-hosted VPS guests, grouped by RAM class: `nano` for
 the ~256 MB floor, `tiny-vm` for the ~1 GB class, and `standard` for 4 GB and
 larger. The repository also provides modules for a minimal deploy target
 (binary-cache trust), a systemd-repart disk-image bake, Limine hybrid
-BIOS/UEFI boot, and a set of headless-VM recovery mechanisms.
+BIOS/UEFI boot, a parameterized node self-recovery watchdog (`cnwd`),
+and a set of headless-VM recovery mechanisms.
 
 The split of responsibilities is stated in the module headers:
 `modules/boot-hybrid.nix` does not implement boot logic; it configures
@@ -30,6 +31,7 @@ store-registration unit) and only supplies the provider-guest disk geometry.
 | `nixosModules.deploy-target` | `modules/deploy-target.nix` |
 | `nixosModules.image-bake` | An attribute set with `imports = [ nixboot.nixosModules.nixboot ./modules/image-bake.nix ]` |
 | `nixosModules.lifeline` | `modules/lifeline.nix` |
+| `nixosModules.cnwd` | `modules/cnwd.nix` |
 | `nixosModules.boot-hybrid` | An attribute set with `imports = [ nixboot.nixosModules.nixboot ./modules/boot-hybrid.nix ]` |
 | `lib` | An empty attribute set |
 | `checks.<system>.<name>` | The evaluation and VM checks described under [Checks and tests](#checks-and-tests) |
@@ -216,6 +218,40 @@ logged with `logger`; the module takes no other action.
 | `nixvps.lifeline.heartbeat.timeoutSeconds` | positive integer | `10` | `curl --max-time` value. |
 | `nixvps.lifeline.heartbeat.bindInterface` | null or string | `null` | Optional interface for `curl --interface`. |
 
+### `nixvps.cnwd`
+
+A parameterized node self-recovery watchdog. The caller supplies the
+`cnwd` package, an optional `cbrm` panel-CLI package, the node table and
+credentials wiring; the module renders the JSON config and the hardened
+oneshot-plus-timer units, and asserts that nodes and servers are
+non-empty, VM ids are non-empty and unique, and threshold keys are valid.
+
+| Option | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| `nixvps.cnwd.enable` | bool | `false` | Enable the cnwd node self-recovery watchdog. |
+| `nixvps.cnwd.serviceName` | string | `"cnwd"` | Name of the systemd service, timer, and `StateDirectory`; override to preserve an existing unit name and state directory across migrations. |
+| `nixvps.cnwd.package` | package | no default (required when enabled) | Package providing the `cnwd` executable (caller-supplied). |
+| `nixvps.cnwd.cbrmPackage` | null or package | `null` | Optional package providing the `cbrm` panel CLI; added to unit `PATH` when set. |
+| `nixvps.cnwd.user` | string | no default (required when enabled) | System user account under which the watchdog service runs. |
+| `nixvps.cnwd.home` | string | no default (required when enabled) | Value of `HOME` for the service environment; `cnwd` resolves relative `kubeconfigSecret` paths against `HOME`. |
+| `nixvps.cnwd.sopsAgeKeyFile` | null or string | `null` | Optional path exported as `SOPS_AGE_KEY_FILE` for unsealing the kubeconfig. |
+| `nixvps.cnwd.credentialsCommand` | null or (path or string) | `null` | Optional executable path or command exported as `CBRM_CREDENTIALS_CMD`. |
+| `nixvps.cnwd.extraEnvironment` | attrs of string | `{ }` | Additional environment variables merged into the watchdog service environment. |
+| `nixvps.cnwd.nodes` | list of submodule | `[ ]` | Cluster nodes monitored by `cnwd`; must be non-empty when enabled. Each node has `name` (string, no default), `vm` (string, no default), `public` (string, no default), `backbone` (string, no default) and `netbird` (null or string, default `null`). |
+| `nixvps.cnwd.kubeServers` | list of string | `[ ]` | Kubernetes API server URLs tried in order; must be non-empty when enabled. |
+| `nixvps.cnwd.kubeconfigSecret` | null or string | `null` | Optional path to the sops-encrypted kubeconfig file (relative to `home` or absolute). |
+| `nixvps.cnwd.kubeconfigExtract` | string | `"[\"kubeconfig\"]"` | `sops --extract` expression selecting the kubeconfig value. |
+| `nixvps.cnwd.heartbeatUrl` | null or string | `null` | Optional external heartbeat endpoint URL. |
+| `nixvps.cnwd.heartbeatToken` | null or string | `null` | Optional bearer token sent with heartbeat POST requests. |
+| `nixvps.cnwd.logPrefix` | string | `"cnwd"` | Program prefix emitted on journal lines. |
+| `nixvps.cnwd.clusterName` | string | `"cluster"` | Human-readable cluster name used in diagnostic messages. |
+| `nixvps.cnwd.statusStripPrefix` | null or string | `null` | Optional prefix stripped from node names in status output. |
+| `nixvps.cnwd.thresholds` | attrs of integer | `{ }` | Optional threshold overrides written to the JSON `cfg` object; allowed keys are `not_ready_min`, `cooldown`, `max_failed_attempts`, `attempt_timeout`, `stop_timeout`, `start_timeout`, `ready_timeout` and `poll`. |
+| `nixvps.cnwd.onCalendar` | string | `"*:0/5"` | systemd `OnCalendar=` schedule for the watchdog timer. |
+| `nixvps.cnwd.randomizedDelaySec` | string | `"30s"` | systemd `RandomizedDelaySec=` jitter for the watchdog timer. |
+| `nixvps.cnwd.timeoutStartSec` | string | `"3600"` | systemd `TimeoutStartSec=` bound on a single watchdog run. |
+| `nixvps.cnwd.extraPath` | list of package | `[ ]` | Additional packages appended to the watchdog service `PATH`. |
+
 ## Usage
 
 The modules are independent. Import only the ones a host needs and set the
@@ -225,7 +261,7 @@ corresponding `enable` option.
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    nixvps.url = "git+https://git.corbet.ch/corbet-nix/nixvps-corbet-ch.git?allRefs=1";
+    nixvps.url = "git+https://git.corbet.ch/corbet-nix/nixvps-corbet-ch.git";
   };
 
   outputs = { self, nixpkgs, nixvps }: {
@@ -325,6 +361,38 @@ Further examples are in
 [`examples/configuration.nix`](examples/configuration.nix) (tiny-vm and
 deploy-target) and [`examples/lifeline.nix`](examples/lifeline.nix) (all four
 lifeline mechanisms).
+
+### cnwd
+
+The caller supplies the `cnwd` package, the node table and credentials
+wiring; the module renders the JSON config and the hardened
+oneshot-plus-timer units.
+
+```nix
+{
+  nixvps.cnwd = {
+    enable = true;
+    package = cnwdPackage; # caller-supplied; provides the `cnwd` executable
+    user = "cnwd";
+    home = "/var/lib/cnwd";
+    nodes = [
+      {
+        name = "node-0";
+        vm = "91000";
+        public = "198.51.100.10";
+        backbone = "192.0.2.10";
+      }
+    ];
+    kubeServers = [ "https://node-0.example.invalid:6443" ];
+    thresholds = {
+      not_ready_min = 600;
+      cooldown = 3600;
+    };
+  };
+}
+```
+
+A complete example is in [`examples/cnwd.nix`](examples/cnwd.nix).
 
 ## Integration with sibling repositories
 

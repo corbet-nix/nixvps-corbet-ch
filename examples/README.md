@@ -26,6 +26,14 @@ device, monitoring URL) throughout.
 
 To check parsing: `nix-instantiate --parse lifeline.nix`.
 
+## cnwd: node self-recovery watchdog
+
+**`cnwd.nix`** — a complete flake demonstrating `nixvps.cnwd` enabled with a
+dummy caller package, two-three synthetic nodes, generic `example.invalid`
+API servers and RFC 5737 addresses throughout.
+
+To check parsing: `nix-instantiate --parse cnwd.nix`.
+
 ## Per-module quickstart
 
 See the main [README](../README.md) for copy-pasteable per-module snippets
