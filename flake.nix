@@ -67,7 +67,11 @@
         cnwd = ./modules/cnwd.nix;
       };
 
-      lib = { };
+      lib = {
+        mkInstallerIso = import ./lib/mk-installer-iso.nix {
+          defaultNixpkgs = nixpkgs;
+        };
+      };
 
       checks = forAllSystems (
         system:
@@ -100,6 +104,11 @@
           lifeline-module-eval = import ./checks/lifeline-module-eval.nix {
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
+          };
+          installer-iso-eval = import ./checks/installer-iso-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+            mkInstallerIso = self.lib.mkInstallerIso;
           };
         }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
