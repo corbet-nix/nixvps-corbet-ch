@@ -5,13 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
   <title>nixvps &mdash; NixOS on sub-1GB VPSes, down to 256MB</title>
-  <meta name="description" content="NixOS on sub-1GB VPSes, down to a 256MB floor. Receiver-side modules for tiny VMs: tiny-vm and nano base profiles, image-bake for prebuilt boot, pull-update and deploy-target for signed delivery. Pre-alpha.">
+  <meta name="description" content="NixOS on sub-1GB VPSes, down to a 256MB floor. Modules for VPS guests: nano, tiny-vm and standard profiles, deploy-target signed-cache trust, image-bake, lifeline, boot-hybrid and cnwd. Pre-alpha.">
 
   <meta name="theme-color" content="#0b1120" media="(prefers-color-scheme: dark)">
   <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 
   <meta property="og:title" content="nixvps">
-  <meta property="og:description" content="NixOS on sub-1GB VPSes, down to 256MB: receiver-side modules for tiny VMs, image-baking, and signed delivery.">
+  <meta property="og:description" content="NixOS on sub-1GB VPSes, down to 256MB: nano, tiny-vm and standard profiles, deploy-target signed-cache trust, image-bake, lifeline, boot-hybrid and cnwd.">
   <meta property="og:type" content="website">
   <meta property="og:url" content="https://nixvps.corbet.ch">
   <meta name="twitter:card" content="summary">
@@ -54,12 +54,13 @@
   <div class="hero-content">
     <h1>nixvps</h1>
     <p class="tagline">NixOS on sub-1GB VPSes, down to a 256MB floor</p>
-    <p class="subtitle">The receiver side of a tiny-VM deployment stack: reusable
-    NixOS modules for nodes from 256MB to 1GB RAM. Includes conservative base
-    profiles (tiny-vm, nano), signed delivery (pull-update, deploy-target), and
-    image-baking for boot-from-prebuilt instead of install-on-first-boot. The
-    producer side (build, sign, publish) is deliberately out of scope &mdash;
-    bring your own CI via the BUILD-CONTRACT.</p>
+    <p class="subtitle">Reusable NixOS modules for VPS guests from 256MB RAM
+    upward. Includes profiles by size (nano, tiny-vm, standard), signed-cache
+    trust (deploy-target), image-baking for boot-from-prebuilt instead of
+    install-on-first-boot, and recovery and boot helpers (lifeline,
+    boot-hybrid, cnwd). Delivery and activation belong to nixdeploy; the
+    producer side (build, sign, publish) is deliberately out of scope here
+    &mdash; bring your own CI via the BUILD-CONTRACT.</p>
     <div class="cta">
       <a href="#status" class="btn btn-primary">Read the honest status</a>
       <a href="https://github.com/corbet-nix/nixvps-corbet-ch" class="btn btn-secondary">View on GitHub</a>
@@ -75,11 +76,12 @@
     <div class="steps">
       <div class="step">
         <div class="step-num">!</div>
-        <h3>Five modules exist today</h3>
-        <p>Below is exactly what exists: <code>tiny-vm</code>, <code>nano</code>,
-        <code>pull-update</code>, <code>deploy-target</code>, and
-        <code>image-bake</code>. All five are real and functional; nothing
-        advertised here is missing or placeholder.</p>
+        <h3>Eight modules exist today</h3>
+        <p>What exists: <code>tiny-vm</code>, <code>nano</code>,
+        <code>standard</code>, <code>deploy-target</code>,
+        <code>image-bake</code>, <code>lifeline</code>,
+        <code>boot-hybrid</code> and <code>cnwd</code>. Every module named
+        here is exported from the flake and present in the repository.</p>
       </div>
       <div class="step">
         <div class="step-num">!</div>
@@ -101,7 +103,7 @@
 
 <section id="modules" class="features">
   <div class="container">
-    <h2>Five receiver-side modules</h2>
+    <h2>Eight modules</h2>
     <div class="feature-grid">
       <div class="feature">
         <h3>tiny-vm.nix</h3>
@@ -112,29 +114,54 @@
       </div>
       <div class="feature">
         <h3>nano.nix</h3>
-        <p>An even tighter profile targeting the 256MB–512MB class: serial builds
-        only, aggressive journal limits, minimal systemd units, and constant-memory
-        monitoring. Designed for the absolute floor of tiny-VM viability.</p>
+        <p>A structural survival profile for the ~256MB floor: the nix-daemon is
+        forced substitute-only (<code>max-jobs = 0</code>) with a capped cgroup,
+        documentation and other memory-hungry defaults are trimmed, and only a
+        few boot generations are kept. It does no RAM-pressure tuning &mdash;
+        that belongs to nixram.</p>
       </div>
       <div class="feature">
-        <h3>pull-update.nix</h3>
-        <p>Autonomous, reboot-less, pull-based self-update for unreachable nodes.
-        On a timer, the node fetches a signed closure pointer, verifies it, switches
-        live, runs a local health check, and rolls back on failure. No reboot anywhere
-        in the cycle.</p>
+        <h3>standard.nix</h3>
+        <p>Baseline profile for a sizeable VPS (roughly 4GB RAM or more): a
+        bounded journal, automatic weekly garbage collection, and store
+        optimisation, deliberately with no nix-daemon clamping so rebuilds can
+        use every core.</p>
       </div>
       <div class="feature">
         <h3>deploy-target.nix</h3>
-        <p>The passive receiver: configures a node to trust a signed binary cache
-        and accept inbound deploys via SSH. No timers, no polling, no health checks
-        of its own &mdash; just trust setup. Use alone for push-deployment, or with
-        <code>pull-update</code> for hybrid nodes.</p>
+        <p>Cache trust only: configures a node to substitute signed closures
+        from the configured binary caches and to require valid signatures
+        (<code>require-sigs</code>). It adds no timers, SSH keys or delivery
+        logic &mdash; delivery and activation belong to nixdeploy.</p>
       </div>
       <div class="feature">
         <h3>image-bake.nix</h3>
-        <p>Bake a bootable disk image instead of install-on-first-boot. Lets you
-        boot from a pre-built, signed image directly, skipping the build step entirely
-        on the target VM. Targets common image formats for cloud providers.</p>
+        <p>Bake a bootable disk image instead of install-on-first-boot, so a
+        provider can start the VM from a prebuilt image. It composes
+        nixboot&rsquo;s image artifact for the ESP and boot entry and supplies
+        the provider-guest disk geometry; the module is a generic systemd-repart
+        starting point, not a turnkey per-provider image.</p>
+      </div>
+      <div class="feature">
+        <h3>lifeline.nix</h3>
+        <p>Four independently toggleable mechanisms for never losing a headless
+        tiny VM: a connectivity watchdog with a restart-then-reboot escalation
+        ladder, sshd settings that keep SSH reachable, a serial-console flight
+        recorder, and an external heartbeat dead-man&rsquo;s switch.</p>
+      </div>
+      <div class="feature">
+        <h3>boot-hybrid.nix</h3>
+        <p>One disk that boots under both BIOS and UEFI: Limine hybrid boot
+        configured through nixboot, which owns the loader policy. nixvps only
+        supplies the VPS-specific choices (disk, partition, ESP mount point)
+        and never partitions the disk.</p>
+      </div>
+      <div class="feature">
+        <h3>cnwd.nix</h3>
+        <p>A parameterized node self-recovery watchdog: the caller supplies
+        the cnwd binary package, the node table and credentials wiring, and
+        the module renders the JSON configuration and the hardened
+        oneshot-plus-timer units.</p>
       </div>
     </div>
   </div>
@@ -169,10 +196,9 @@
         <tbody>
           <tr><td>1 GB-RAM base profile</td><td>Conservative daemon defaults, clamped <code>nix.settings</code>. <strong>Done</strong> &mdash; <code>modules/tiny-vm.nix</code>.</td></tr>
           <tr><td>256MB-floor profile</td><td>Minimum viable for the absolute tiny class. <strong>Done</strong> &mdash; <code>modules/nano.nix</code>.</td></tr>
-          <tr><td>Pull-based self-update</td><td>Signed closure fetch, live switch, health-check rollback. <strong>Done</strong> &mdash; <code>modules/pull-update.nix</code>.</td></tr>
-          <tr><td>Deploy-target module</td><td>Trust signed cache, accept signed deploys. <strong>Done</strong> &mdash; <code>modules/deploy-target.nix</code>.</td></tr>
-          <tr><td>Image-bake module</td><td>Boot-from-prebuilt instead of install-on-first-boot. <strong>Done</strong> &mdash; <code>modules/image-bake.nix</code>.</td></tr>
-          <tr><td>Example configuration</td><td>Minimal flake wiring all five modules end to end. In progress.</td></tr>
+          <tr><td>Deploy-target module</td><td>Trust a signed binary cache (<code>require-sigs</code> and the cache&rsquo;s public keys); delivery belongs to nixdeploy. <strong>Done</strong> &mdash; <code>modules/deploy-target.nix</code>.</td></tr>
+          <tr><td>Image-bake module</td><td>Boot-from-prebuilt instead of install-on-first-boot, composing nixboot&rsquo;s image artifact. <strong>Done</strong> &mdash; <code>modules/image-bake.nix</code>.</td></tr>
+          <tr><td>Example configuration</td><td>Minimal flake wiring the profiles end to end. In progress.</td></tr>
           <tr><td>Documentation and quickstart</td><td>Real usage guide once examples are complete. Planned.</td></tr>
         </tbody>
       </table>
