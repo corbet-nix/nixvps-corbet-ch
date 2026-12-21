@@ -33,7 +33,7 @@ store-registration unit) and only supplies the provider-guest disk geometry.
 | `nixosModules.lifeline` | `modules/lifeline.nix` |
 | `nixosModules.cnwd` | `modules/cnwd.nix` |
 | `nixosModules.boot-hybrid` | An attribute set with `imports = [ nixboot.nixosModules.nixboot ./modules/boot-hybrid.nix ]` |
-| `lib` | An empty attribute set |
+| `lib.mkInstallerIso` | `lib/mk-installer-iso.nix`: builder for a provider-wide, MAC-matched minimal NixOS installer ISO with a syslinux local-disk timeout fallback (see [Installer ISO](#installer-iso)) |
 | `checks.<system>.<name>` | The evaluation and VM checks described under [Checks and tests](#checks-and-tests) |
 | `formatter.<system>` | `nixfmt-rfc-style` from the pinned nixpkgs |
 
@@ -59,15 +59,21 @@ collection with `--delete-older-than`. It deliberately sets no `max-jobs` or
 ### `nixvps.tinyVm`
 
 Baseline profile for the approximately 1 vCPU / 1 GB RAM class. When enabled
-it sets root mount options, journald size caps, `max-jobs` and `cores`,
+it sets journald size caps, `max-jobs` and `cores`,
 `auto-optimise-store`, a weekly GC, `boot.loader.systemd-boot.configurationLimit = 10`,
 and, unless disabled, `rm`/`cp`/`mv` aliases to their `-i` forms. All values
 are set with `lib.mkDefault`.
 
+`rootMountOptions` is applied only when `/` has `fsType = "btrfs"`, at normal
+list-merge priority alongside nixpkgs' own root mount options; override or
+clear it via `nixvps.tinyVm.rootMountOptions`. The journald caps are set per
+key under `services.journald.settings.Journal` (`SystemMaxUse`,
+`RuntimeMaxUse` and `Compress`), each with `lib.mkDefault`.
+
 | Option | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `nixvps.tinyVm.enable` | bool | `false` | Enable the tiny-VM profile. |
-| `nixvps.tinyVm.rootMountOptions` | list of string | `[ "compress=zstd" "noatime" "space_cache=v2" ]` | Mount options applied to `/`. |
+| `nixvps.tinyVm.rootMountOptions` | list of string | `[ "compress=zstd" "noatime" "space_cache=v2" ]` | Mount options applied to `/` when `/` is btrfs. |
 | `nixvps.tinyVm.journalMaxUse` | string | `"200M"` | `SystemMaxUse=` for the persistent journal. |
 | `nixvps.tinyVm.journalRuntimeMaxUse` | string | `"50M"` | `RuntimeMaxUse=` for the in-memory journal. |
 | `nixvps.tinyVm.nixMaxJobs` | positive integer | `1` | `nix.settings.max-jobs`. |
@@ -291,9 +297,11 @@ corresponding `enable` option.
 
 ### Boot
 
-`nixvps.nixosModules.boot-hybrid` already imports nixboot's module. A
-consumer that also composes nixboot directly should make this flake's input
-follow its own, so the module file is imported once:
+Both `nixvps.nixosModules.boot-hybrid` and `nixvps.nixosModules.image-bake`
+already import nixboot's module. A consumer that also composes nixboot
+directly should make this flake's input follow its own
+(`inputs.nixvps.inputs.nixboot.follows = "nixboot"`), so the module file is
+imported once:
 
 ```nix
 {
@@ -324,6 +332,50 @@ With `nixvps.imageBake.enable = true;`, the documented build target is:
 ```sh
 nix build .#nixosConfigurations.host-a.config.system.build.image
 ```
+
+### Installer ISO
+
+`nixvps.lib.mkInstallerIso` (`lib/mk-installer-iso.nix`) builds a
+provider-wide minimal NixOS installer ISO for VPS providers whose panel
+boots a customer-supplied ISO (`iso_boot`): one ISO serves every machine
+of the provider, carrying one MAC-matched systemd-networkd unit per
+machine, with a syslinux local-disk fallback after the boot-menu timeout
+so the ISO can stay attached in a CD-first boot order. It returns the
+installer NixOS system; the image is its `.config.system.build.isoImage`.
+
+Parameters: `nixpkgs` (optional; defaults to this flake's pinned nixpkgs),
+`system`, `name` (provider name; the image is named
+`nixos-installer-<name>.iso`), `uplinks` (machine name to its
+`systemd.network.networks` entry, matched by `matchConfig.MACAddress`,
+with `address` and `routes`), `nameservers`, `authorizedKeys` (admin SSH
+public keys for key-only root SSH), `timeout` (boot-menu timeout in
+seconds, default `30`) and `hostName` (default `"nixos-installer"`). The
+ISO carries public keys and public addresses only, never a secret.
+
+```nix
+{
+  # `nixvps` and `nixpkgs` are flake inputs; RFC 5737 / example.invalid
+  # values below are placeholders — supply real addresses and keys.
+  installer = nixvps.lib.mkInstallerIso {
+    system = "x86_64-linux";
+    name = "example-provider";
+    hostName = "nixos-installer";
+    timeout = 30;
+    nameservers = [ "198.51.100.53" ];
+    authorizedKeys = [ "ssh-ed25519 <public-key>" ];
+    uplinks = {
+      node-0 = {
+        matchConfig.MACAddress = "02:00:00:00:00:01";
+        address = [ "198.51.100.10/24" ];
+        routes = [ { Gateway = "198.51.100.1"; GatewayOnLink = true; } ];
+      };
+    };
+  };
+}
+```
+
+Build it with `nix build .#installer.config.system.build.isoImage` once
+the value above is bound as an output of the consuming flake.
 
 ### Lifeline
 
@@ -401,7 +453,7 @@ A complete example is in [`examples/cnwd.nix`](examples/cnwd.nix).
 | Input | Source | Notes |
 | --- | --- | --- |
 | `nixpkgs` | `github:NixOS/nixpkgs/nixos-unstable` | Used for the module set, checks and formatter. |
-| `nixboot` | A git repository | `inputs.nixpkgs.follows = "nixpkgs"`. Its module is imported by the `nixosModules.boot-hybrid` output and configured by `nixvps.boot.hybrid`. |
+| `nixboot` | A git repository | `inputs.nixpkgs.follows = "nixpkgs"`. Its module is imported by both the `nixosModules.boot-hybrid` and `nixosModules.image-bake` outputs (configured by `nixvps.boot.hybrid` and `nixvps.imageBake` respectively); a consumer composing nixboot directly should set `inputs.nixvps.inputs.nixboot.follows = "nixboot"`. |
 
 A scan of the sibling `nix*` repositories' `flake.nix` files found no
 repository that lists nixvps as a flake input. nixdeploy is named in the
@@ -419,9 +471,13 @@ the VM test added only for `x86_64-linux`.
 
 | Check | Systems | What it verifies |
 | --- | --- | --- |
+| `checks.<system>.profiles-module-eval` | both | Evaluates the tiny-vm, nano, standard and deploy-target profiles (enabled, disabled and with overrides) and asserts their resulting options, including the btrfs-only root mount options and the journald caps under `services.journald.settings.Journal` at `lib.mkDefault`. It does not build a system. |
+| `checks.<system>.cnwd-module-eval` | both | Evaluates the cnwd module disabled and enabled (asserting the rendered JSON config, switch-safety flags, hardening, environment and timer settings) and asserts that misconfigurations (invalid threshold keys, empty nodes or kube servers, duplicate or empty VM ids) fail NixOS assertions. |
 | `checks.<system>.image-bake-module-eval` | both | Evaluates a NixOS system with `nixvps.imageBake.enable`, asserts `config.system.build.image` is a derivation, and forces its `drvPath`. It does not build an image. |
 | `checks.<system>.boot-hybrid-module-eval` | both | Evaluates the boot-hybrid and standard modules and asserts that Limine is enabled with BIOS and UEFI support on `/dev/sda` partition 1, installs as removable EFI, keeps 10 generations, validates checksums and panics on mismatch; also asserts GRUB is off, `max-jobs = "auto"` and automatic GC is on. |
 | `checks.<system>.lifeline-host-health` | both | Evaluates the lifeline module with `hostHealthCheck` set and greps the generated watchdog script for the health command, the broad-escalation suppression branch and the timeout wrapper. |
+| `checks.<system>.lifeline-module-eval` | both | Evaluates all four lifeline mechanisms (watchdog, sshLifeline, console flight recorder and heartbeat) enabled, disabled and with overrides, and asserts the resulting units, journal settings, kernel parameters and assertions. |
+| `checks.<system>.installer-iso-eval` | both | Evaluates `lib.mkInstallerIso` and asserts one MAC-matched networkd unit per machine with the exact addresses and gateways, the syslinux local-disk timeout fallback, key-only root SSH, and that `config.system.build.isoImage` is a derivation. It does not build the ISO. |
 | `checks.<system>.lifeline-host-health-vm` | `x86_64-linux` only | A `runNixOSTest` VM test that runs the watchdog four times, asserts two tier-1 agent restarts, asserts that a passing host health check suppresses tier 2 and prevents tier 3, then removes the health file and asserts that tier 2 fires. |
 
 The repository's checks are run through the ccid job runner declared in

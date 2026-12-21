@@ -198,8 +198,9 @@
           <tr><td>256MB-floor profile</td><td>Minimum viable for the absolute tiny class. <strong>Done</strong> &mdash; <code>modules/nano.nix</code>.</td></tr>
           <tr><td>Deploy-target module</td><td>Trust a signed binary cache (<code>require-sigs</code> and the cache&rsquo;s public keys); delivery belongs to nixdeploy. <strong>Done</strong> &mdash; <code>modules/deploy-target.nix</code>.</td></tr>
           <tr><td>Image-bake module</td><td>Boot-from-prebuilt instead of install-on-first-boot, composing nixboot&rsquo;s image artifact. <strong>Done</strong> &mdash; <code>modules/image-bake.nix</code>.</td></tr>
-          <tr><td>Example configuration</td><td>Minimal flake wiring the profiles end to end. In progress.</td></tr>
-          <tr><td>Documentation and quickstart</td><td>Real usage guide once examples are complete. Planned.</td></tr>
+          <tr><td>Example configuration</td><td>Minimal flake wiring the profiles end to end. <strong>Done</strong> &mdash; <code>examples/configuration.nix</code>, <code>examples/lifeline.nix</code>, <code>examples/cnwd.nix</code>.</td></tr>
+          <tr><td>Documentation and quickstart</td><td><code>README.md</code> documents all modules, options, checks and <code>lib.mkInstallerIso</code>. <strong>Done</strong>.</td></tr>
+          <tr><td>Installer ISO builder</td><td><code>lib.mkInstallerIso</code>: a provider-wide, MAC-matched minimal installer ISO for <code>iso_boot</code> VPS providers, with a syslinux local-disk timeout fallback. <strong>Done</strong> &mdash; <code>lib/mk-installer-iso.nix</code>.</td></tr>
         </tbody>
       </table>
     </div>
@@ -215,7 +216,8 @@
       <a href="https://github.com/corbet-nix/nixvps-corbet-ch/issues">Issues</a>
     </div>
     <p>
-      <a href="https://github.com/corbet-nix/nixvps-corbet-ch/blob/main/LICENSE">MIT</a> &middot;
+      <a href="https://github.com/corbet-nix/nixvps-corbet-ch/blob/main/LICENSE-MIT">MIT</a> /
+      <a href="https://github.com/corbet-nix/nixvps-corbet-ch/blob/main/LICENSE-APACHE">Apache-2.0</a> &middot;
       <a href="https://github.com/julian-corbet">Julian Corbet</a>
     </p>
   </div>
