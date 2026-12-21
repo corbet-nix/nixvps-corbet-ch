@@ -97,6 +97,10 @@
             pkgs = nixpkgs.legacyPackages.${system};
             inherit nixpkgs system;
           };
+          lifeline-module-eval = import ./checks/lifeline-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
         }
         // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
           lifeline-host-health-vm = import ./checks/lifeline-host-health-vm.nix {
