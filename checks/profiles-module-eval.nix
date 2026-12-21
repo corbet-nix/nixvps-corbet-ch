@@ -47,39 +47,65 @@ let
   ];
 
   # 1. tiny-vm enabled with defaults.
-  # Note: modules/tiny-vm.nix defines services.journald.extraConfig (removed in
-  # pinned nixpkgs) and fileSystems."/".options with lib.mkDefault (shadowed by
-  # nixpkgs' x-initrd.mount for fsNeededForBoot). Assert the emitted module
-  # definitions directly and ensure no unexpected assertions fire.
   tinyVmSys = evalSystem ../modules/tiny-vm.nix {
     nixvps.tinyVm.enable = true;
   };
-  tinyVmFsDefs = builtins.filter (
-    d: lib.hasSuffix "/modules/tiny-vm.nix" d.file && (d.value ? "/")
-  ) tinyVmSys.options.fileSystems.definitionsWithLocations;
-  tinyVmMountOpts = (builtins.head tinyVmFsDefs).value."/".options.content;
-  tinyVmJournalDefs = tinyVmSys.options.services.journald.extraConfig.definitions;
-  tinyVmJournal = builtins.head tinyVmJournalDefs;
-  tinyVmFailed = failedAssertions tinyVmSys.config;
 
-  # 2. tiny-vm with custom overrides.
+  # 2. tiny-vm with custom overrides, plus a consumer-declared root option.
   tinyVmCustomSys = evalSystem ../modules/tiny-vm.nix {
     nixvps.tinyVm = {
       enable = true;
       journalMaxUse = "500M";
       nixMaxJobs = 2;
+      rootMountOptions = [
+        "compress=zstd:3"
+        "noatime"
+      ];
     };
+    fileSystems."/".options = [ "subvol=@root" ];
   };
-  tinyVmCustomJournalDefs = tinyVmCustomSys.options.services.journald.extraConfig.definitions;
-  tinyVmCustomFailed = failedAssertions tinyVmCustomSys.config;
+
+  # 2b. tiny-vm enabled with a non-btrfs (ext4) root.
+  tinyVmExt4Cfg =
+    (lib.nixosSystem {
+      inherit system;
+      modules = [
+        ../modules/tiny-vm.nix
+        {
+          networking.hostName = "profiles-eval-test";
+          boot.loader.grub.enable = false;
+          fileSystems."/" = {
+            device = "/dev/disk/by-label/root";
+            fsType = "ext4";
+          };
+          system.stateVersion = "26.05";
+          nixvps.tinyVm.enable = true;
+        }
+      ];
+    }).config;
+
+  # 2c. tiny-vm composed with lifeline console journal caps.
+  tinyVmWithConsoleCfg =
+    (lib.nixosSystem {
+      inherit system;
+      modules = [
+        ../modules/tiny-vm.nix
+        ../modules/lifeline.nix
+        baseSystem
+        {
+          nixvps.tinyVm.enable = true;
+          nixvps.lifeline.console = {
+            enable = true;
+            systemMaxUse = "50M";
+          };
+        }
+      ];
+    }).config;
 
   # 3. tiny-vm disabled.
   tinyVmDisabledSys = evalSystem ../modules/tiny-vm.nix {
     nixvps.tinyVm.enable = false;
   };
-  tinyVmDisabledFsDefs = builtins.filter (
-    d: lib.hasSuffix "/modules/tiny-vm.nix" d.file && (d.value ? "/")
-  ) tinyVmDisabledSys.options.fileSystems.definitionsWithLocations;
 
   # 4. nano enabled with defaults.
   nanoCfg =
@@ -150,6 +176,10 @@ let
     }).config;
 
   assertionCleanConfigs = [
+    tinyVmSys.config
+    tinyVmCustomSys.config
+    tinyVmExt4Cfg
+    tinyVmWithConsoleCfg
     tinyVmDisabledSys.config
     nanoCfg
     nanoManCfg
@@ -163,19 +193,20 @@ let
   ];
 in
 # tiny-vm enabled with defaults
-assert builtins.length tinyVmFsDefs == 1;
-assert builtins.elem "compress=zstd" tinyVmMountOpts;
-assert builtins.elem "noatime" tinyVmMountOpts;
-assert builtins.elem "space_cache=v2" tinyVmMountOpts;
+assert failedAssertions tinyVmSys.config == [ ];
+assert builtins.elem "compress=zstd" tinyVmSys.config.fileSystems."/".options;
+assert builtins.elem "noatime" tinyVmSys.config.fileSystems."/".options;
+assert builtins.elem "space_cache=v2" tinyVmSys.config.fileSystems."/".options;
+assert builtins.elem "x-initrd.mount" tinyVmSys.config.fileSystems."/".options;
 assert
   tinyVmSys.config.nixvps.tinyVm.rootMountOptions == [
     "compress=zstd"
     "noatime"
     "space_cache=v2"
   ];
-assert builtins.length tinyVmJournalDefs == 1;
-assert lib.hasInfix "SystemMaxUse=200M" tinyVmJournal;
-assert lib.hasInfix "RuntimeMaxUse=50M" tinyVmJournal;
+assert tinyVmSys.config.services.journald.settings.Journal.SystemMaxUse == "200M";
+assert tinyVmSys.config.services.journald.settings.Journal.RuntimeMaxUse == "50M";
+assert tinyVmSys.config.services.journald.settings.Journal.Compress == true;
 assert tinyVmSys.config.nix.settings.max-jobs == 1;
 assert tinyVmSys.config.nix.settings.cores == 1;
 assert tinyVmSys.config.nix.settings.auto-optimise-store == true;
@@ -186,22 +217,35 @@ assert tinyVmSys.config.nix.gc.options == "--delete-older-than 30d";
 assert tinyVmSys.config.environment.shellAliases.rm == "rm -i";
 assert tinyVmSys.config.environment.shellAliases.cp == "cp -i";
 assert tinyVmSys.config.environment.shellAliases.mv == "mv -i";
-assert
-  builtins.length tinyVmFailed == 1
-  && lib.hasInfix "services.journald.extraConfig" (builtins.head tinyVmFailed).message;
 
 # tiny-vm custom overrides
-assert builtins.length tinyVmCustomJournalDefs == 1;
-assert lib.hasInfix "SystemMaxUse=500M" (builtins.head tinyVmCustomJournalDefs);
+assert failedAssertions tinyVmCustomSys.config == [ ];
+assert builtins.elem "subvol=@root" tinyVmCustomSys.config.fileSystems."/".options;
+assert builtins.elem "compress=zstd:3" tinyVmCustomSys.config.fileSystems."/".options;
+assert builtins.elem "noatime" tinyVmCustomSys.config.fileSystems."/".options;
+assert builtins.elem "x-initrd.mount" tinyVmCustomSys.config.fileSystems."/".options;
+assert !(builtins.elem "compress=zstd" tinyVmCustomSys.config.fileSystems."/".options);
+assert !(builtins.elem "space_cache=v2" tinyVmCustomSys.config.fileSystems."/".options);
+assert tinyVmCustomSys.config.services.journald.settings.Journal.SystemMaxUse == "500M";
 assert tinyVmCustomSys.config.nix.settings.max-jobs == 2;
-assert
-  builtins.length tinyVmCustomFailed == 1
-  && lib.hasInfix "services.journald.extraConfig" (builtins.head tinyVmCustomFailed).message;
+
+# tiny-vm with an ext4 root: btrfs-only options must not leak in
+assert failedAssertions tinyVmExt4Cfg == [ ];
+assert !(builtins.elem "compress=zstd" tinyVmExt4Cfg.fileSystems."/".options);
+assert !(builtins.elem "space_cache=v2" tinyVmExt4Cfg.fileSystems."/".options);
+
+# tiny-vm composed with lifeline console: the console cap wins outright
+# (its mkForce attrset replaces lower-priority Journal contributions, so
+# tiny-vm's mkDefault Compress does not survive alongside it)
+assert failedAssertions tinyVmWithConsoleCfg == [ ];
+assert tinyVmWithConsoleCfg.services.journald.settings.Journal.SystemMaxUse == "50M";
+assert !(tinyVmWithConsoleCfg.services.journald.settings.Journal ? Compress);
 
 # tiny-vm disabled
 assert failedAssertions tinyVmDisabledSys.config == [ ];
-assert tinyVmDisabledSys.options.services.journald.extraConfig.definitions == [ ];
-assert tinyVmDisabledFsDefs == [ ];
+assert !(builtins.elem "compress=zstd" tinyVmDisabledSys.config.fileSystems."/".options);
+assert !(tinyVmDisabledSys.config.services.journald.settings.Journal ? SystemMaxUse);
+assert !(tinyVmDisabledSys.config.services.journald.settings.Journal ? RuntimeMaxUse);
 assert tinyVmDisabledSys.config.nix.settings.max-jobs == baselineCfg.nix.settings.max-jobs;
 assert tinyVmDisabledSys.config.nix.settings.cores == baselineCfg.nix.settings.cores;
 assert tinyVmDisabledSys.config.nix.settings.auto-optimise-store == false;

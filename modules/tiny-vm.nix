@@ -116,17 +116,18 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    # Root filesystem tuning. Only takes effect if `/` is actually mounted
-    # as btrfs; on any other filesystem these options are simply unused by
-    # the relevant mount unit, so this is safe to leave enabled generically.
-    fileSystems."/".options = lib.mkDefault cfg.rootMountOptions;
+    # Root filesystem tuning: applied only when `/` is btrfs, at normal
+    # list-merge priority so it merges alongside nixpkgs' own `x-initrd.mount`
+    # (which shadows `lib.mkDefault`) and any consumer-declared options such
+    # as `subvol=@root`. Override or clear via `nixvps.tinyVm.rootMountOptions`.
+    fileSystems."/".options = lib.mkIf (config.fileSystems."/".fsType == "btrfs") cfg.rootMountOptions;
 
     # A small VM has a small disk: don't let the journal grow unbounded.
-    services.journald.extraConfig = lib.mkDefault ''
-      SystemMaxUse=${cfg.journalMaxUse}
-      RuntimeMaxUse=${cfg.journalRuntimeMaxUse}
-      Compress=yes
-    '';
+    services.journald.settings.Journal = {
+      SystemMaxUse = lib.mkDefault cfg.journalMaxUse;
+      RuntimeMaxUse = lib.mkDefault cfg.journalRuntimeMaxUse;
+      Compress = lib.mkDefault true;
+    };
 
     # Keep the nix-daemon from out-competing the actual workload for CPU
     # and RAM during a rebuild, and keep the store from growing unbounded
