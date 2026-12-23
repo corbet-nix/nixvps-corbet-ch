@@ -77,6 +77,14 @@ let
     hostName = "custom-installer";
   };
 
+  kernelIso = mkInstallerIso {
+    inherit system uplinks nameservers;
+    name = "example-provider";
+    authorizedKeys = [ testSshKey ];
+    kernelPackages = p: p.linuxPackages_latest;
+    zfsPackage = p: p.zfs_unstable;
+  };
+
   isoCfg = defaultIso.config;
   customCfg = customIso.config;
 
@@ -102,6 +110,13 @@ assert isoCfg.boot.loader.timeout == 30;
 # Custom timeout / hostName overrides.
 assert customCfg.networking.hostName == "custom-installer";
 assert customCfg.boot.loader.timeout == 15;
+
+# The kernel: NixOS' default without `kernelPackages`, the caller's set with it.
+assert isoCfg.boot.kernelPackages.kernel.version == pkgs.linuxPackages.kernel.version;
+assert
+  kernelIso.config.boot.kernelPackages.kernel.version == pkgs.linuxPackages_latest.kernel.version;
+
+assert kernelIso.config.boot.zfs.package.outPath == pkgs.zfs_unstable.outPath;
 
 # Syslinux local-disk fallback after the timeout.
 assert lib.hasInfix "ONTIMEOUT local" isoCfg.isoImage.syslinuxTheme;

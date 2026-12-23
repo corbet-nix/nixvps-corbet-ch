@@ -28,6 +28,12 @@
 #                    (matchConfig.MACAddress, address, routes)
 #   nameservers      resolvers to configure on the installer
 #   authorizedKeys   admin SSH public keys for key-only root SSH
+#   kernelPackages   optional function `pkgs -> kernel package set` for the
+#                    installer's kernel; null keeps NixOS' default (the
+#                    long-term line)
+#   zfsPackage       optional function `pkgs -> ZFS package`; needed when the
+#                    kernel package set brings its own ZFS; null keeps
+#                    NixOS' default
 #   timeout          boot menu timeout in seconds (default 30)
 #   hostName         installer host name (default "nixos-installer")
 #
@@ -43,45 +49,62 @@
   authorizedKeys,
   timeout ? 30,
   hostName ? "nixos-installer",
+  kernelPackages ? null,
+  zfsPackage ? null,
 }:
+let
+  kernel =
+    { pkgs, ... }:
+    {
+      boot.kernelPackages = kernelPackages pkgs;
+    };
+  zfs =
+    { pkgs, ... }:
+    {
+      boot.zfs.package = zfsPackage pkgs;
+    };
+in
 nixpkgs.lib.nixosSystem {
   inherit system;
-  modules = [
-    "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
-    (
-      { lib, options, ... }:
-      {
-        networking.hostName = hostName;
-        image.baseName = lib.mkForce "nixos-installer-${name}";
+  modules =
+    nixpkgs.lib.optional (kernelPackages != null) kernel
+    ++ nixpkgs.lib.optional (zfsPackage != null) zfs
+    ++ [
+      "${nixpkgs}/nixos/modules/installer/cd-dvd/installation-cd-minimal.nix"
+      (
+        { lib, options, ... }:
+        {
+          networking.hostName = hostName;
+          image.baseName = lib.mkForce "nixos-installer-${name}";
 
-        boot.loader.timeout = lib.mkForce timeout;
-        # The theme is spliced in before nixpkgs' `DEFAULT boot`; ONTIMEOUT overrides only what a timeout runs.
-        isoImage.syslinuxTheme = options.isoImage.syslinuxTheme.default + ''
+          boot.loader.timeout = lib.mkForce timeout;
+          # The theme is spliced in before nixpkgs' `DEFAULT boot`; ONTIMEOUT overrides only what a timeout runs.
+          isoImage.syslinuxTheme = options.isoImage.syslinuxTheme.default + ''
 
-          ONTIMEOUT local
-          LABEL local
-          MENU LABEL Boot from the local disk (after the timeout)
-          COM32 chain.c32
-          APPEND hd0
-        '';
+            ONTIMEOUT local
+            LABEL local
+            MENU LABEL Boot from the local disk (after the timeout)
+            COM32 chain.c32
+            APPEND hd0
+          '';
 
-        networking.useDHCP = lib.mkForce false;
-        networking.useNetworkd = true;
-        systemd.network.enable = true;
-        # one unit per machine, each matched by that machine's MAC address
-        systemd.network.networks = lib.mapAttrs' (
-          machine: uplink: lib.nameValuePair "10-${machine}" uplink
-        ) uplinks;
-        networking.nameservers = nameservers;
+          networking.useDHCP = lib.mkForce false;
+          networking.useNetworkd = true;
+          systemd.network.enable = true;
+          # one unit per machine, each matched by that machine's MAC address
+          systemd.network.networks = lib.mapAttrs' (
+            machine: uplink: lib.nameValuePair "10-${machine}" uplink
+          ) uplinks;
+          networking.nameservers = nameservers;
 
-        services.openssh.enable = true;
-        services.openssh.settings = {
-          PermitRootLogin = lib.mkForce "prohibit-password";
-          PasswordAuthentication = false;
-        };
-        users.users.root.openssh.authorizedKeys.keys = authorizedKeys;
-        documentation.enable = lib.mkForce false;
-      }
-    )
-  ];
+          services.openssh.enable = true;
+          services.openssh.settings = {
+            PermitRootLogin = lib.mkForce "prohibit-password";
+            PasswordAuthentication = false;
+          };
+          users.users.root.openssh.authorizedKeys.keys = authorizedKeys;
+          documentation.enable = lib.mkForce false;
+        }
+      )
+    ];
 }

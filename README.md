@@ -352,6 +352,12 @@ public keys for key-only root SSH), `timeout` (boot-menu timeout in
 seconds, default `30`) and `hostName` (default `"nixos-installer"`). The
 ISO carries public keys and public addresses only, never a secret.
 
+`kernelPackages` (optional) is a function from the installer's `pkgs` to a
+kernel package set, for example `pkgs: pkgs.linuxPackages_latest`. Without it
+the installer runs NixOS' default kernel, the long-term line. `zfsPackage`
+(optional, `pkgs: ...`) sets `boot.zfs.package` for a kernel set that brings its
+own ZFS.
+
 ```nix
 {
   # `nixvps` and `nixpkgs` are flake inputs; RFC 5737 / example.invalid
