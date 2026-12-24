@@ -484,11 +484,11 @@ test, `x86_64-linux` only, is not one of them.
 | `checks.<system>.lifeline-host-health` | both | Evaluates the lifeline module with `hostHealthCheck` set and greps the generated watchdog script for the health command, the broad-escalation suppression branch and the timeout wrapper. |
 | `checks.<system>.lifeline-module-eval` | both | Evaluates all four lifeline mechanisms (watchdog, sshLifeline, console flight recorder and heartbeat) enabled, disabled and with overrides, and asserts the resulting units, journal settings, kernel parameters and assertions. |
 | `checks.<system>.installer-iso-eval` | both | Evaluates `lib.mkInstallerIso` and asserts one MAC-matched networkd unit per machine with the exact addresses and gateways, the syslinux local-disk timeout fallback, key-only root SSH, and that `config.system.build.isoImage` is a derivation. It does not build the ISO. |
-| `lib.checkSets.on-demand.<system>.lifeline-host-health-vm` | `x86_64-linux` only | A `runNixOSTest` VM test that runs the watchdog four times, asserts two tier-1 agent restarts, asserts that a passing host health check suppresses tier 2 and prevents tier 3, then removes the health file and asserts that tier 2 fires. |
+| `legacyPackages.<system>.lifeline-host-health-vm` | `x86_64-linux` only | A `runNixOSTest` VM test that runs the watchdog four times, asserts two tier-1 agent restarts, asserts that a passing host health check suppresses tier 2 and prevents tier 3, then removes the health file and asserts that tier 2 fires. |
 
 `lifeline-host-health-vm` starts a virtual machine and is not in `checks`: it is in
-`lib.checkSets.on-demand.<system>`, which neither `nix flake check` nor a CI job builds. By hand:
-`nix build .#lib.checkSets.on-demand.x86_64-linux.lifeline-host-health-vm`.
+`legacyPackages.<system>`, named in `lib.checkSets.on-demand`, which neither `nix flake check` nor a CI job builds. By hand:
+`nix build -L .#lifeline-host-health-vm`.
 
 The repository's checks are run through the ccid job runner declared in
 `.ci/ccid.toml`:
