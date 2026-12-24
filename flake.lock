@@ -7,11 +7,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797552949,
-        "narHash": "sha256-u84jKuDeu3KXh/lUbjneFYxX8vJqNsPfQmiOSvxIBJ8=",
+        "lastModified": 1798147876,
+        "narHash": "sha256-56UFiuxwg5gc4My4kzQfv9aOocrcXPriqcPZLxX0drk=",
         "ref": "refs/heads/main",
-        "rev": "64732e3ceae1bcc947580aa1311b3a2049929123",
-        "revCount": 66,
+        "rev": "6341415eda89a85cc3a67ce1e6fa849d9135b2ae",
+        "revCount": 84,
         "type": "git",
         "url": "https://git.corbet.ch/corbet-nix/nixboot-corbet-ch.git"
       },
