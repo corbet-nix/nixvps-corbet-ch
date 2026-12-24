@@ -47,3 +47,6 @@ for check in ${CHECKS//,/ }; do
   "$CCID_BIN" cached --repo "$PWD" --check "$check"
   test -s ".ccid/results/$check.jsonl"
 done
+
+# A green run says nothing about the tests that start a machine: name the ones this run left out.
+nix eval --raw --no-update-lock-file .#lib.checkSets.on-demand.x86_64-linux --apply 'c: let n = builtins.attrNames c; in "NOT run, ${toString (builtins.length n)} check(s) that no CI job starts (lib.checkSets.on-demand; by hand: nix build .#lib.checkSets.on-demand.x86_64-linux.NAME): ${builtins.concatStringsSep " " n}\n"'

@@ -24,6 +24,56 @@
         "aarch64-linux"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems f;
+
+      # Tests that start a machine: on demand only, so neither `nix flake check` nor a CI job builds them.
+      machineTests = [
+        "lifeline-host-health-vm"
+      ];
+
+      allChecks = forAllSystems (
+        system:
+        {
+          profiles-module-eval = import ./checks/profiles-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
+          cnwd-module-eval = import ./checks/cnwd-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
+          image-bake-module-eval = import ./checks/image-bake-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+            modules = [ self.nixosModules.image-bake ];
+          };
+          boot-hybrid-module-eval = import ./checks/boot-hybrid-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+            modules = [
+              self.nixosModules.boot-hybrid
+              self.nixosModules.standard
+            ];
+          };
+          lifeline-host-health = import ./checks/lifeline-host-health.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
+          lifeline-module-eval = import ./checks/lifeline-module-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+          };
+          installer-iso-eval = import ./checks/installer-iso-eval.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+            inherit nixpkgs system;
+            mkInstallerIso = self.lib.mkInstallerIso;
+          };
+        }
+        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
+          lifeline-host-health-vm = import ./checks/lifeline-host-health-vm.nix {
+            pkgs = nixpkgs.legacyPackages.${system};
+          };
+        }
+      );
     in
     {
       nixosModules = {
@@ -73,50 +123,12 @@
         };
       };
 
-      checks = forAllSystems (
-        system:
-        {
-          profiles-module-eval = import ./checks/profiles-module-eval.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
-          };
-          cnwd-module-eval = import ./checks/cnwd-module-eval.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
-          };
-          image-bake-module-eval = import ./checks/image-bake-module-eval.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
-            modules = [ self.nixosModules.image-bake ];
-          };
-          boot-hybrid-module-eval = import ./checks/boot-hybrid-module-eval.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
-            modules = [
-              self.nixosModules.boot-hybrid
-              self.nixosModules.standard
-            ];
-          };
-          lifeline-host-health = import ./checks/lifeline-host-health.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
-          };
-          lifeline-module-eval = import ./checks/lifeline-module-eval.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
-          };
-          installer-iso-eval = import ./checks/installer-iso-eval.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-            inherit nixpkgs system;
-            mkInstallerIso = self.lib.mkInstallerIso;
-          };
-        }
-        // nixpkgs.lib.optionalAttrs (system == "x86_64-linux") {
-          lifeline-host-health-vm = import ./checks/lifeline-host-health-vm.nix {
-            pkgs = nixpkgs.legacyPackages.${system};
-          };
-        }
-      );
+      checks = nixpkgs.lib.mapAttrs (_: c: removeAttrs c machineTests) allChecks;
+
+      # The tests that start a machine, whole. By hand: nix build .#lib.checkSets.on-demand.x86_64-linux.<name>
+      lib.checkSets.on-demand = nixpkgs.lib.mapAttrs (
+        _: c: nixpkgs.lib.getAttrs (builtins.filter (n: c ? ${n}) machineTests) c
+      ) allChecks;
 
       formatter = forAllSystems (system: nixpkgs.legacyPackages.${system}.nixfmt-rfc-style);
     };
