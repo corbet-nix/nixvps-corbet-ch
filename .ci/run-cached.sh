@@ -48,5 +48,15 @@ for check in ${CHECKS//,/ }; do
   test -s ".ccid/results/$check.jsonl"
 done
 
+# The tests on demand are not built here, but each still has to evaluate. One nix process each: all in one take too much memory.
+names=$(nix eval --no-update-lock-file --raw .#lib.checkSets.on-demand.x86_64-linux --apply 'c: toString (builtins.attrNames c)')
+broken=
+for name in $names; do
+  echo "evaluating $name (not built)"
+  nix eval --no-update-lock-file --raw ".#lib.checkSets.on-demand.x86_64-linux.$name.drvPath" || broken+=" $name"
+  echo
+done
+
 # A green run says nothing about the tests that start a machine: name the ones this run left out.
 nix eval --raw --no-update-lock-file .#lib.checkSets.on-demand.x86_64-linux --apply 'c: let n = builtins.attrNames c; in "NOT run, ${toString (builtins.length n)} check(s) that no CI job starts (lib.checkSets.on-demand; by hand: nix build .#lib.checkSets.on-demand.x86_64-linux.NAME): ${builtins.concatStringsSep " " n}\n"'
+[ -z "$broken" ] || { echo "tests on demand that no longer evaluate:$broken" >&2; exit 1; }
